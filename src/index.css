@@ -1,0 +1,41 @@
+@import "tailwindcss";
+@import "./styles/tokens.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  html {
+    font-family: 'DM Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+    background-color: var(--vd-canvas);
+    color: var(--vd-ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: 'Bricolage Grotesque', 'PingFang SC', sans-serif;
+    text-wrap: balance;
+  }
+
+  .font-mono-tabular {
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.stage-checkerboard {
+  background-image:
+    linear-gradient(45deg, var(--vd-stage-grid) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--vd-stage-grid) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--vd-stage-grid) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--vd-stage-grid) 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
