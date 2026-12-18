@@ -1,7 +1,11 @@
-import { FileJson, Film, Upload } from 'lucide-react';
+import {
+  FileJson,
+  Film,
+  Upload,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
-import { Tooltip } from '../../components/Tooltip';
+import { Select, type SelectOption } from '../../components/Select';
 import { CHARACTER_RIGS } from '../../data/characters';
 import { SAMPLE_DANCE_CLIPS } from '../../data/sampleDances';
 import type { MotionFrame, RawPoseFrame } from '../../types/motion';
@@ -35,6 +39,8 @@ interface VideoStagePanelProps {
   onUploadVideo: (file: File) => void;
   onImportMotionJson: (file: File) => void;
   onNavigate: (page: AppPage, tab?: MotionLabTab) => void;
+  /** Optional transparent / frameless rendering used in Onion-Skin Overlay mode */
+  bare?: boolean;
 }
 
 const BONE_PAIRS: Array<[string, string]> = [
@@ -81,6 +87,7 @@ export function VideoStagePanel({
   onUploadVideo,
   onImportMotionJson,
   onNavigate,
+  bare = false,
 }: VideoStagePanelProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
@@ -94,7 +101,6 @@ export function VideoStagePanel({
   const hasRawPose = rawFrames.length > 0;
   const hasRealVideo = Boolean(activeVideoSrc);
 
-  // Effective viewport display mode respecting available media
   const resolvedMode: VideoViewportMode = !hasRealVideo
     ? 'skeleton'
     : videoViewMode === 'overlay' && !hasRawPose
@@ -111,8 +117,8 @@ export function VideoStagePanel({
     const update = () => {
       const rect = el.getBoundingClientRect();
       setContainerSize({
-        width: Math.max(0, Math.floor(rect.width - 16)),
-        height: Math.max(0, Math.floor(rect.height - 16)),
+        width: Math.max(0, Math.floor(rect.width - 24)),
+        height: Math.max(0, Math.floor(rect.height - 24)),
       });
     };
     update();
@@ -140,9 +146,7 @@ export function VideoStagePanel({
         vid.currentTime = currentTime;
       }
     } else {
-      if (!vid.paused) {
-        vid.pause();
-      }
+      if (!vid.paused) vid.pause();
       if (
         vid.readyState >= 2 &&
         !vid.seeking &&
@@ -183,7 +187,9 @@ export function VideoStagePanel({
   }, [vlmAnalysis.phases, currentTime]);
 
   const kp = currentRawFrame?.keypoints;
-  const effectiveRatio = activeVideoSrc ? Math.max(0.35, Math.min(2.2, videoAspectRatio)) : 400 / 440;
+  const effectiveRatio = activeVideoSrc
+    ? Math.max(0.35, Math.min(2.2, videoAspectRatio))
+    : 400 / 440;
   const svgH = 440;
   const svgW = Math.round(svgH * effectiveRatio);
 
@@ -202,16 +208,39 @@ export function VideoStagePanel({
     };
   }, [containerSize, effectiveRatio]);
 
-  const stageTitle =
-    sourceType === 'imported_json'
-      ? '环节 04 · 动作数据直驱预览'
-      : sourceType === 'empty'
-      ? '环节 01 · 选择输入源'
-      : resolvedMode === 'video'
-      ? '环节 01 · 源舞蹈视频'
-      : resolvedMode === 'overlay'
-      ? '环节 02 · 原视频与骨骼叠加'
-      : '环节 02 · 提取骨骼视图';
+  const sourceOptions = useMemo<SelectOption[]>(() => {
+    const opts: SelectOption[] = SAMPLE_DANCE_CLIPS.map((clip) => ({
+      value: clip.id,
+      label: clip.title,
+      description: clip.videoUrl ? '真实舞蹈视频 · 支持原片/叠加' : '内置骨骼基准样片',
+      meta: `${clip.bpm} BPM`,
+    }));
+    if (sourceType === 'empty') {
+      opts.unshift({
+        value: '__empty__',
+        label: '未载入动作源',
+        description: '拖入视频或选择样片',
+        disabled: true,
+      });
+    }
+    if (sourceType === 'uploaded_video') {
+      opts.push({
+        value: '__uploaded__',
+        label: customTitle || '本地视频',
+        description: '当前上传的舞蹈视频',
+        meta: '本地',
+      });
+    }
+    if (sourceType === 'imported_json') {
+      opts.push({
+        value: '__imported__',
+        label: customTitle || 'Motion JSON',
+        description: '外部标准动作资产',
+        meta: 'JSON',
+      });
+    }
+    return opts;
+  }, [sourceType, customTitle]);
 
   return (
     <section
@@ -231,146 +260,140 @@ export function VideoStagePanel({
           onImportMotionJson(file);
         }
       }}
-      className={`h-full flex flex-col rounded-xl bg-[var(--vd-surface)] border transition-colors overflow-hidden ${
-        dragActive ? 'border-[var(--vd-accent)]' : 'border-[var(--vd-border)]'
+      aria-label="源视频与骨骼追踪舞台"
+      className={`relative h-full w-full flex flex-col overflow-hidden transition-colors ${
+        bare
+          ? 'bg-transparent'
+          : dragActive
+          ? 'bg-[var(--vd-stage-dark)] ring-2 ring-inset ring-[var(--vd-accent)]'
+          : 'bg-[var(--vd-stage-dark)]'
       }`}
     >
-      <div className="px-3.5 py-2.5 border-b border-[var(--vd-border)] flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <h2 className="text-sm font-semibold text-[var(--vd-ink)] truncate">
-            {stageTitle}
-          </h2>
-          <Tooltip content="可随时切换查看「原视频」「视频+骨骼叠加」「纯骨骼」三种视图。上传视频后可立即回放原始画面，再按需执行或自动触发姿态提取。" />
-        </div>
+      {/* Hidden file inputs */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="video/mp4,video/webm,video/quicktime"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) onUploadVideo(file);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={jsonInputRef}
+        type="file"
+        accept="application/json,.json"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) onImportMotionJson(file);
+          e.target.value = '';
+        }}
+      />
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          {sourceType !== 'empty' && sourceType !== 'imported_json' && (
-            <div
-              role="group"
-              aria-label="左侧视口显示模式"
-              className="inline-flex p-0.5 rounded-md bg-[var(--vd-surface-muted)] border border-[var(--vd-border)] text-[11px]"
-            >
-              {(
-                [
-                  { id: 'video', label: '原视频', disabled: !hasRealVideo },
-                  { id: 'overlay', label: '叠加', disabled: !hasRealVideo || !hasRawPose },
-                  { id: 'skeleton', label: '纯骨骼', disabled: !hasRawPose },
-                ] as const
-              ).map((m) => {
-                const active = resolvedMode === m.id;
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    disabled={m.disabled}
-                    onClick={() => onChangeVideoViewMode(m.id)}
-                    className={`px-2 py-1 rounded font-medium transition-colors whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                      active
-                        ? 'bg-[var(--vd-surface)] text-[var(--vd-ink)]'
-                        : 'text-[var(--vd-ink-muted)] hover:text-[var(--vd-ink)]'
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="video/mp4,video/webm,video/quicktime"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) onUploadVideo(file);
-              e.target.value = '';
-            }}
-          />
-          <input
-            ref={jsonInputRef}
-            type="file"
-            accept="application/json,.json"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) onImportMotionJson(file);
-              e.target.value = '';
-            }}
-          />
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={uploadProgress !== null}
-          >
-            <Upload className="w-3.5 h-3.5" />
-            <span>{uploadProgress !== null ? `${uploadProgress}%` : '上传视频'}</span>
-          </Button>
-        </div>
-      </div>
-
-      {/* Clean source switcher */}
-      <div className="px-3.5 py-2 border-b border-[var(--vd-border)] flex items-center justify-between gap-3 bg-[var(--vd-canvas)]/50">
-        <div className="flex items-center gap-2 min-w-0 flex-1">
-          <label htmlFor="source-clip-select" className="text-xs text-[var(--vd-ink-muted)] shrink-0">
-            输入源
-          </label>
-          <select
-            id="source-clip-select"
-            value={
-              sourceType === 'empty'
-                ? '__empty__'
-                : sourceType === 'uploaded_video'
-                ? '__uploaded__'
-                : sourceType === 'imported_json'
-                ? '__imported__'
-                : selectedClipId
-            }
-            onChange={(e) => {
-              const v = e.target.value;
-              if (v !== '__empty__' && v !== '__uploaded__' && v !== '__imported__') {
-                onSelectClip(v);
-              }
-            }}
-            className="text-xs font-medium text-[var(--vd-ink)] bg-[var(--vd-surface)] border border-[var(--vd-border)] rounded-md px-2.5 py-1 min-w-0 max-w-full truncate cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--vd-accent)]"
-          >
-            {sourceType === 'empty' && <option value="__empty__">空白待命 · 请上传或选择样片</option>}
-            {SAMPLE_DANCE_CLIPS.map((clip) => (
-              <option key={clip.id} value={clip.id}>
-                {clip.videoUrl ? '[实测视频] ' : '[骨骼样片] '}
-                {clip.title} ({clip.bpm} BPM)
-              </option>
-            ))}
-            {sourceType === 'uploaded_video' && (
-              <option value="__uploaded__">[本地视频] {customTitle || '已上传'}</option>
-            )}
-            {sourceType === 'imported_json' && (
-              <option value="__imported__">[Motion JSON] {customTitle || '已导入'}</option>
-            )}
-          </select>
-        </div>
-        <span className="font-mono-tabular text-xs text-[var(--vd-ink-muted)] shrink-0">
-          {formatTimecode(currentTime)}
-        </span>
-      </div>
-
-      {/* Source Monitor Viewport */}
+      {/* Precision Viewfinder / Drafting Canvas */}
       <div
         ref={viewportContainerRef}
-        className="relative flex-1 min-h-0 bg-[#16181C] flex items-center justify-center overflow-hidden p-2"
+        className={`relative flex-1 min-h-0 flex items-center justify-center overflow-hidden p-4 ${
+          !bare
+            ? 'bg-[radial-gradient(rgba(255,255,255,0.06)_1px,transparent_1px)] [background-size:24px_24px]'
+            : ''
+        }`}
       >
-        {/* Non-blocking extraction progress banner so the uploaded dance video remains visible */}
-        {(uploadProgress !== null || isAnalyzingVlm) && (
-          <div className="absolute top-0 inset-x-0 z-30 bg-black/80 backdrop-blur-xs border-b border-white/10 px-3 py-1.5 flex items-center justify-between gap-3 text-[11px] text-white">
-            <span className="truncate">
+        {/* Subtle Leica-style Viewfinder Corner Brackets */}
+        {!bare && sourceType !== 'empty' && (
+          <div className="pointer-events-none absolute inset-4 opacity-25" aria-hidden="true">
+            <span className="absolute top-0 left-0 w-3.5 h-3.5 border-t border-l border-white" />
+            <span className="absolute top-0 right-0 w-3.5 h-3.5 border-t border-r border-white" />
+            <span className="absolute bottom-0 left-0 w-3.5 h-3.5 border-b border-l border-white" />
+            <span className="absolute bottom-0 right-0 w-3.5 h-3.5 border-b border-r border-white" />
+          </div>
+        )}
+
+        {/* Floating Frosted Glass Source Control Island (Top) */}
+        {!bare && (
+          <div className="absolute top-3 left-3 right-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
+            <div className="pointer-events-auto inline-flex items-center gap-1 p-1 rounded-xl bg-black/45 backdrop-blur-md border border-white/10 max-w-[62%]">
+              <Select
+                id="source-clip-select"
+                ariaLabel="选择输入视频或样片"
+                variant="ghost"
+                size="sm"
+                menuMinWidth={270}
+                className="!text-white/95 hover:!bg-white/10 hover:!border-transparent"
+                value={
+                  sourceType === 'empty'
+                    ? '__empty__'
+                    : sourceType === 'uploaded_video'
+                    ? '__uploaded__'
+                    : sourceType === 'imported_json'
+                    ? '__imported__'
+                    : selectedClipId
+                }
+                onChange={(v) => {
+                  if (v !== '__empty__' && v !== '__uploaded__' && v !== '__imported__') {
+                    onSelectClip(v);
+                  }
+                }}
+                options={sourceOptions}
+              />
+
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={uploadProgress !== null}
+                title="上传本地舞蹈视频"
+                aria-label="上传本地舞蹈视频"
+                className="inline-flex items-center justify-center gap-1 h-7 px-2 rounded-lg text-[11px] font-medium text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer disabled:opacity-45 shrink-0"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                {uploadProgress !== null && <span className="font-mono-tabular">{uploadProgress}%</span>}
+              </button>
+            </div>
+
+            {sourceType !== 'empty' && sourceType !== 'imported_json' && (
+              <div className="pointer-events-auto inline-flex items-center p-0.5 rounded-xl bg-black/45 backdrop-blur-md border border-white/10 shrink-0">
+                {(
+                  [
+                    { value: 'video', label: '原片', disabled: !hasRealVideo },
+                    { value: 'overlay', label: '叠加', disabled: !hasRealVideo || !hasRawPose },
+                    { value: 'skeleton', label: '骨骼', disabled: !hasRawPose },
+                  ] as const
+                ).map((opt) => {
+                  const active = resolvedMode === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      disabled={opt.disabled}
+                      onClick={() => onChangeVideoViewMode(opt.value)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-all whitespace-nowrap cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${
+                        active
+                          ? 'bg-white text-[#111317] shadow-xs'
+                          : 'text-white/70 hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Non-blocking progress bar */}
+        {!bare && (uploadProgress !== null || isAnalyzingVlm) && (
+          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 px-3 py-1.5 rounded-full bg-black/70 backdrop-blur-md border border-white/15 flex items-center gap-2.5 text-[11px] text-white/95">
+            <span>
               {uploadProgress !== null
-                ? `环节 02 · MediaPipe 正在识别视频骨骼 (${uploadProgress}%)`
-                : '环节 03 · VLM 正在并行分析动作阶段…'}
+                ? `姿态提取中 ${uploadProgress}%`
+                : 'VLM 动作语义分析中'}
             </span>
             {uploadProgress !== null && (
-              <div className="w-24 h-1.5 rounded-full bg-white/20 overflow-hidden shrink-0">
+              <div className="w-16 h-1 rounded-full bg-white/20 overflow-hidden">
                 <div
                   className="h-full bg-[var(--vd-accent)] transition-all"
                   style={{ width: `${uploadProgress}%` }}
@@ -380,42 +403,40 @@ export function VideoStagePanel({
           </div>
         )}
 
-        {/* Synthetic preset hint banner: clarifies why there's no MP4 behind synthetic benchmarks & offers 1-click real video */}
-        {(sourceType === 'preset' && !hasRealVideo) && (
-          <div className="absolute top-2 inset-x-2 z-20 px-2.5 py-1.5 rounded-md bg-black/65 border border-white/10 text-[11px] text-white/80 flex items-center justify-between gap-2">
-            <span className="truncate">内置骨骼基准样片（无源视频文件）</span>
-            <button
-              type="button"
-              onClick={() => onSelectClip('silk_solo_real')}
-              className="inline-flex items-center gap-1 text-[var(--vd-accent)] hover:underline shrink-0 cursor-pointer"
-            >
-              <Film className="w-3 h-3" />
-              <span>看实测舞蹈视频</span>
-            </button>
-          </div>
-        )}
-
-        {sourceType === 'empty' && (
+        {/* Minimal Empty State */}
+        {!bare && sourceType === 'empty' && (
           <div className="relative z-10 px-6 text-center space-y-4 max-w-xs">
-            <div className="space-y-1">
-              <p className="text-sm font-medium text-white">已清空工作台，准备就绪</p>
-              <p className="text-xs text-white/60 leading-relaxed">
-                环节 01 可上传或选择舞蹈视频并预览原始画面，或直接导入 Motion JSON 进入环节 04。
+            <div className="space-y-1.5">
+              <p className="font-display text-base font-semibold text-white">
+                拖入舞蹈视频或选择样本
+              </p>
+              <p className="text-xs text-white/55 leading-relaxed">
+                支持 MP4 / WebM 实测提取，或直接导入 Motion JSON 跳过视频环节驱动角色
               </p>
             </div>
             <div className="flex flex-col gap-2">
               <Button variant="primary" size="sm" onClick={() => fileInputRef.current?.click()}>
                 <Upload className="w-3.5 h-3.5" />
-                <span>上传本地舞蹈视频（环节 01）</span>
+                <span>上传舞蹈视频</span>
               </Button>
-              <Button variant="secondary" size="sm" onClick={() => onSelectClip('silk_solo_real')}>
-                <Film className="w-3.5 h-3.5" />
-                <span>载入内置实测视频 (16.4s)</span>
-              </Button>
-              <Button variant="secondary" size="sm" onClick={() => jsonInputRef.current?.click()}>
-                <FileJson className="w-3.5 h-3.5" />
-                <span>导入 Motion JSON（环节 04 直驱）</span>
-              </Button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => onSelectClip('silk_solo_real')}
+                  className="h-8 px-2.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs text-white/90 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Film className="w-3.5 h-3.5" />
+                  <span>实测视频</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => jsonInputRef.current?.click()}
+                  className="h-8 px-2.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs text-white/90 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <FileJson className="w-3.5 h-3.5" />
+                  <span>导入 JSON</span>
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -423,15 +444,15 @@ export function VideoStagePanel({
         {sourceType === 'imported_json' && (
           <div className="relative w-full h-full flex items-center justify-center">
             {canonicalStickPose ? (
-              <svg viewBox="0 0 400 440" className="w-full h-full">
+              <svg viewBox="0 0 400 440" className="w-full h-full max-h-full">
                 <g stroke="rgba(255,255,255,0.08)" strokeWidth="1">
                   <line x1="40" y1="402" x2="360" y2="402" />
                   <line x1="200" y1="32" x2="200" y2="402" strokeDasharray="3 6" />
                 </g>
                 <polygon
                   points={`${canonicalStickPose.leftShoulder.x},${canonicalStickPose.leftShoulder.y} ${canonicalStickPose.rightShoulder.x},${canonicalStickPose.rightShoulder.y} ${canonicalStickPose.rightHip.x},${canonicalStickPose.rightHip.y} ${canonicalStickPose.leftHip.x},${canonicalStickPose.leftHip.y}`}
-                  fill="rgba(255,255,255,0.08)"
-                  stroke="rgba(243,242,236,0.45)"
+                  fill="rgba(82,128,255,0.12)"
+                  stroke="rgba(243,245,250,0.6)"
                   strokeWidth="1.5"
                 />
                 {[
@@ -452,8 +473,8 @@ export function VideoStagePanel({
                     y1={a.y}
                     x2={b.x}
                     y2={b.y}
-                    stroke="rgba(243,242,236,0.88)"
-                    strokeWidth="2.6"
+                    stroke="rgba(243,245,250,0.9)"
+                    strokeWidth="2.4"
                     strokeLinecap="round"
                   />
                 ))}
@@ -461,17 +482,14 @@ export function VideoStagePanel({
                   cx={canonicalStickPose.headCenter.x}
                   cy={canonicalStickPose.headCenter.y}
                   r="14"
-                  fill="rgba(255,255,255,0.06)"
-                  stroke="rgba(243,242,236,0.85)"
-                  strokeWidth="2"
+                  fill="rgba(255,255,255,0.05)"
+                  stroke="rgba(243,245,250,0.85)"
+                  strokeWidth="1.8"
                 />
               </svg>
             ) : (
-              <p className="text-xs text-white/70">已载入标准 Motion Data JSON</p>
+              <p className="text-xs text-white/65">已载入标准 Motion Data JSON</p>
             )}
-            <div className="absolute top-2.5 left-3 px-2 py-1 rounded bg-black/55 text-[11px] text-white/80">
-              Motion JSON 直驱骨架预览（已旁路源视频环节）
-            </div>
           </div>
         )}
 
@@ -483,12 +501,11 @@ export function VideoStagePanel({
               height: `${stageBox.height}px`,
             }}
           >
-            {/* Raw Video Layer: visible in 'video' and 'overlay' modes */}
             {activeVideoSrc && (
               <>
                 {!videoReady && resolvedMode !== 'skeleton' && (
-                  <div className="absolute inset-0 flex items-center justify-center text-xs text-white/60 pointer-events-none">
-                    视频帧解码中…
+                  <div className="absolute inset-0 flex items-center justify-center text-xs text-white/55 pointer-events-none">
+                    视频解码中…
                   </div>
                 )}
                 <video
@@ -505,34 +522,24 @@ export function VideoStagePanel({
                     if (isPlaying) vid.play().catch(() => {});
                   }}
                   onCanPlay={() => setVideoReady(true)}
-                  className={`w-full h-full object-fill rounded-md transition-opacity ${
+                  className={`w-full h-full object-fill rounded-lg transition-opacity ${
                     resolvedMode === 'skeleton' ? 'opacity-0 pointer-events-none' : 'opacity-100'
                   }`}
                 />
               </>
             )}
 
-            {/* Extracted Pose Layer: visible in 'overlay' and 'skeleton' modes */}
             {(resolvedMode === 'overlay' || resolvedMode === 'skeleton') && currentRawFrame && (
               <svg
                 viewBox={`0 0 ${svgW} ${svgH}`}
                 className="absolute inset-0 w-full h-full pointer-events-none"
                 aria-label="提取的人体关键点与骨骼线"
               >
-                {resolvedMode === 'skeleton' && (
-                  <g stroke="rgba(255,255,255,0.08)" strokeWidth="1">
+                {resolvedMode === 'skeleton' && !bare && (
+                  <g stroke="rgba(255,255,255,0.07)" strokeWidth="1">
                     <line x1="28" y1="404" x2={svgW - 28} y2="404" />
                     <line x1="65" y1="378" x2={svgW - 65} y2="378" />
-                    <line x1="95" y1="358" x2={svgW - 95} y2="358" />
-                    <line x1={svgW / 2} y1="358" x2={svgW / 2} y2="404" />
-                    <line
-                      x1={svgW / 2}
-                      y1="32"
-                      x2={svgW / 2}
-                      y2="358"
-                      strokeDasharray="3 6"
-                      stroke="rgba(255,255,255,0.06)"
-                    />
+                    <line x1={svgW / 2} y1="32" x2={svgW / 2} y2="404" strokeDasharray="3 6" />
                   </g>
                 )}
 
@@ -543,7 +550,7 @@ export function VideoStagePanel({
                   kp?.right_hip && (
                     <polygon
                       points={`${kp.left_shoulder.x * svgW},${kp.left_shoulder.y * svgH} ${kp.right_shoulder.x * svgW},${kp.right_shoulder.y * svgH} ${kp.right_hip.x * svgW},${kp.right_hip.y * svgH} ${kp.left_hip.x * svgW},${kp.left_hip.y * svgH}`}
-                      fill="rgba(255,255,255,0.06)"
+                      fill={bare ? 'rgba(36,87,245,0.08)' : 'rgba(82,128,255,0.10)'}
                     />
                   )}
 
@@ -559,9 +566,15 @@ export function VideoStagePanel({
                       y1={pa.y * svgH}
                       x2={pb.x * svgW}
                       y2={pb.y * svgH}
-                      stroke={lowConf ? '#E0963B' : 'rgba(243,242,236,0.92)'}
-                      strokeWidth={lowConf ? 2 : 2.6}
-                      strokeDasharray={lowConf ? '5 4' : undefined}
+                      stroke={
+                        lowConf
+                          ? '#E59B3A'
+                          : bare
+                          ? 'rgba(36,87,245,0.72)'
+                          : 'rgba(241,244,250,0.9)'
+                      }
+                      strokeWidth={lowConf ? 1.8 : 2.3}
+                      strokeDasharray={lowConf ? '4 4' : undefined}
                       strokeLinecap="round"
                     />
                   );
@@ -574,16 +587,16 @@ export function VideoStagePanel({
                       y1={(kp.left_shoulder.y + kp.right_shoulder.y) * 0.5 * svgH}
                       x2={kp.nose.x * svgW}
                       y2={kp.nose.y * svgH}
-                      stroke="rgba(243,242,236,0.7)"
-                      strokeWidth="2.2"
+                      stroke={bare ? 'rgba(36,87,245,0.6)' : 'rgba(241,244,250,0.65)'}
+                      strokeWidth="2"
                     />
                     <circle
                       cx={kp.nose.x * svgW}
                       cy={kp.nose.y * svgH}
                       r={activeVideoSrc ? 10 : 14}
-                      fill="rgba(255,255,255,0.05)"
-                      stroke="rgba(243,242,236,0.85)"
-                      strokeWidth="1.8"
+                      fill="none"
+                      stroke={bare ? 'rgba(36,87,245,0.65)' : 'rgba(241,244,250,0.85)'}
+                      strokeWidth="1.6"
                     />
                   </>
                 )}
@@ -591,15 +604,20 @@ export function VideoStagePanel({
                 {Object.entries(currentRawFrame.keypoints).map(([name, pt]) => {
                   const occluded = pt.visibility < 0.5;
                   return (
-                    <circle
-                      key={name}
-                      cx={pt.x * svgW}
-                      cy={pt.y * svgH}
-                      r={occluded ? 4.5 : 3.5}
-                      fill={occluded ? '#E0963B' : '#EE643E'}
-                      stroke="#16181C"
-                      strokeWidth="1.2"
-                    />
+                    <g key={name}>
+                      <circle
+                        cx={pt.x * svgW}
+                        cy={pt.y * svgH}
+                        r={occluded ? 6 : 5}
+                        fill={occluded ? 'rgba(229,155,58,0.22)' : 'rgba(82,128,255,0.24)'}
+                      />
+                      <circle
+                        cx={pt.x * svgW}
+                        cy={pt.y * svgH}
+                        r={occluded ? 3 : 2.5}
+                        fill={occluded ? '#E59B3A' : bare ? '#2457F5' : '#6D94FF'}
+                      />
+                    </g>
                   );
                 })}
               </svg>
@@ -607,18 +625,43 @@ export function VideoStagePanel({
           </div>
         )}
 
-        {sourceType !== 'empty' && (
-          <div className="absolute inset-x-0 bottom-0 z-20 px-4 py-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent text-white flex items-center justify-between gap-3 text-xs">
-            <p className="font-medium truncate">
-              {activePhase ? `${activePhase.name} · ${activePhase.note}` : vlmAnalysis.styleLabel}
-            </p>
-            <button
-              type="button"
-              onClick={() => onNavigate('motion-lab', 'vlm')}
-              className="text-white/90 hover:text-white underline underline-offset-4 shrink-0 cursor-pointer"
-            >
-              动作语义
-            </button>
+        {/* Whisper-quiet Bottom Caption & Real Video Quick-Switch */}
+        {!bare && sourceType !== 'empty' && (
+          <div className="pointer-events-none absolute bottom-3 left-3 right-3 z-20 flex items-center justify-between gap-3">
+            <div className="pointer-events-auto max-w-[70%] px-3 py-1.5 rounded-xl bg-black/48 backdrop-blur-md border border-white/10 text-[11px] text-white/90 truncate">
+              {activePhase ? (
+                <span>
+                  <span className="font-medium text-white">{activePhase.name}</span>
+                  <span className="text-white/45 mx-1.5">·</span>
+                  <span className="text-white/75">{activePhase.note}</span>
+                </span>
+              ) : (
+                <span>{vlmAnalysis.styleLabel}</span>
+              )}
+            </div>
+
+            <div className="pointer-events-auto flex items-center gap-2.5 shrink-0 px-2.5 py-1.5 rounded-xl bg-black/48 backdrop-blur-md border border-white/10 text-[11px]">
+              <span className="font-mono-tabular text-white/60">
+                {formatTimecode(currentTime)}
+              </span>
+              {sourceType === 'preset' && !hasRealVideo && (
+                <button
+                  type="button"
+                  onClick={() => onSelectClip('silk_solo_real')}
+                  className="inline-flex items-center gap-1 text-[#82A3FF] hover:text-white transition-colors cursor-pointer"
+                >
+                  <Film className="w-3 h-3" />
+                  <span>实测视频</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onNavigate('motion-lab', 'vlm')}
+                className="text-white/80 hover:text-white transition-colors cursor-pointer"
+              >
+                语义
+              </button>
+            </div>
           </div>
         )}
       </div>

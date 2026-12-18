@@ -11,32 +11,37 @@ interface ArchitecturePageProps {
 const PIPELINE_MODULES = [
   {
     index: '01',
-    name: 'Video Understanding · 视频理解',
+    name: '视频理解',
+    english: 'Video Understanding',
     owner: 'Gemini VLM (Server-Side)',
     summary: '识别舞蹈风格、节拍速度、动作阶段起止时间与遮挡风险；不负责逐帧数值关节坐标。',
   },
   {
     index: '02',
-    name: 'Pose Extraction · 姿态提取',
-    owner: '关键点测量层',
-    summary: '提取全身关节坐标 (x, y, z, visibility) 与精确时间戳，区分图像归一化坐标与人体局部坐标。',
+    name: '姿态提取',
+    english: 'Pose Extraction',
+    owner: 'MediaPipe 关键点层',
+    summary: '提取全身 33 点（含脚跟脚尖）与可选 42 点手势坐标及精确时间戳，严格区分归一化与局部坐标系。',
   },
   {
     index: '03',
-    name: 'Motion Processing · 动作归一化与重定向',
-    owner: 'Python 后端运动学引擎',
+    name: '动作归一化与重定向',
+    english: 'Motion Retargeting',
+    owner: 'Python 运动学引擎',
     summary: '以髋部中心归一化尺度、求解相对关节角、修复低置信度异常帧、按策略适配目标角色比例。',
   },
   {
     index: '04',
-    name: 'Character Animation Engine · 矢量动画引擎',
-    owner: 'SVG Asset / Rig / Runtime 分层',
+    name: '矢量动画引擎',
+    english: 'SVG Animation Runtime',
+    owner: 'Asset / Rig / Runtime 分层',
     summary: '骨骼驱动为主、贝塞尔路径变形与弹簧阻尼为辅，保证头发、裙摆与刚体关节自然连贯。',
   },
   {
     index: '05',
-    name: 'Rendering · 渲染与视频合成',
-    owner: 'Canvas 光栅化 + Python FFmpeg',
+    name: '渲染与视频合成',
+    english: 'Rendering & Encoding',
+    owner: 'Canvas 光栅化 + FFmpeg',
     summary: '按目标帧率时间轴重采样插值，支持透明 Alpha 通道与 MP4 / WebM 独立视频编码输出。',
   },
 ];
@@ -52,33 +57,42 @@ export function ArchitecturePage({ pipeline, tips }: ArchitecturePageProps) {
   const tip = GUIDE_TIPS.arch_blueprint;
 
   return (
-    <div className="space-y-8 max-w-5xl">
-      <div>
+    <div className="space-y-8 max-w-5xl mx-auto">
+      <div className="space-y-1.5">
         <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--vd-ink)]">
-          VectorDance AI 技术架构与设计原则
+          VectorDance AI 系统架构
         </h1>
-        <p className="text-sm text-[var(--vd-ink-muted)] mt-1">
-          核心链路：Video → Pose Estimation → Motion Data → Retargeting → SVG Runtime → Rendering
+        <p className="text-sm text-[var(--vd-ink-muted)]">
+          Video → Pose Estimation → Motion Data v1.0 → Retargeting → SVG Runtime → Rendering
         </p>
       </div>
 
       <DismissibleTip
         title={tip.title}
         body={tip.body}
+        compact
         visible={tips.isVisible(tip.id)}
         onDismiss={() => tips.dismissTip(tip.id)}
       />
 
-      <section className="divide-y divide-[var(--vd-border)] border border-[var(--vd-border)] rounded-xl bg-[var(--vd-surface)]">
+      <section className="divide-y divide-[var(--vd-border)] border border-[var(--vd-border)] rounded-2xl bg-[var(--vd-surface)] overflow-hidden">
         {PIPELINE_MODULES.map((mod) => (
-          <div key={mod.index} className="p-5 grid md:grid-cols-12 gap-4 items-baseline">
-            <div className="md:col-span-4">
-              <span className="font-mono-tabular text-xs text-[var(--vd-accent)] font-medium">
+          <div
+            key={mod.index}
+            className="px-6 py-5 grid md:grid-cols-12 gap-4 items-baseline hover:bg-[var(--vd-surface-subtle)]/60 transition-colors"
+          >
+            <div className="md:col-span-4 flex items-baseline gap-3">
+              <span className="font-mono-tabular text-xs font-medium text-[var(--vd-accent)] shrink-0">
                 {mod.index}
               </span>
-              <h2 className="text-base font-semibold text-[var(--vd-ink)] mt-0.5">{mod.name}</h2>
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold text-[var(--vd-ink)]">{mod.name}</h2>
+                <p className="text-xs text-[var(--vd-ink-muted)] mt-0.5">{mod.english}</p>
+              </div>
             </div>
-            <div className="md:col-span-3 text-xs text-[var(--vd-ink-muted)]">{mod.owner}</div>
+            <div className="md:col-span-3 text-xs text-[var(--vd-ink-secondary)] font-medium">
+              {mod.owner}
+            </div>
             <p className="md:col-span-5 text-sm text-[var(--vd-ink-muted)] leading-relaxed">
               {mod.summary}
             </p>
@@ -87,35 +101,43 @@ export function ArchitecturePage({ pipeline, tips }: ArchitecturePageProps) {
       </section>
 
       <div className="grid md:grid-cols-2 gap-6">
-        <section className="p-5 rounded-xl bg-[var(--vd-surface)] border border-[var(--vd-border)] space-y-3">
-          <h2 className="text-base font-semibold text-[var(--vd-ink)]">长期技术原则</h2>
-          <ul className="space-y-2.5 text-sm text-[var(--vd-ink-muted)]">
+        <section className="p-6 rounded-2xl bg-[var(--vd-surface)] border border-[var(--vd-border)] space-y-4">
+          <h2 className="text-sm font-semibold text-[var(--vd-ink)]">长期技术原则</h2>
+          <ul className="space-y-3 text-sm text-[var(--vd-ink-muted)] leading-relaxed">
             {LONG_TERM_PRINCIPLES.map((item, idx) => (
-              <li key={idx} className="pb-2 border-b border-[var(--vd-border)] last:border-b-0 last:pb-0">
-                {item}
+              <li
+                key={idx}
+                className="pb-3 border-b border-[var(--vd-border)] last:border-b-0 last:pb-0 flex gap-3"
+              >
+                <span className="font-mono-tabular text-xs text-[var(--vd-ink-muted)] shrink-0 mt-1">
+                  0{idx + 1}
+                </span>
+                <span>{item}</span>
               </li>
             ))}
           </ul>
         </section>
 
-        <section className="p-5 rounded-xl bg-[var(--vd-surface)] border border-[var(--vd-border)] space-y-3">
-          <h2 className="text-base font-semibold text-[var(--vd-ink)]">运行环境能力</h2>
-          <dl className="space-y-3 text-sm">
-            <div className="flex items-center justify-between py-2 border-b border-[var(--vd-border)]">
+        <section className="p-6 rounded-2xl bg-[var(--vd-surface)] border border-[var(--vd-border)] space-y-4">
+          <h2 className="text-sm font-semibold text-[var(--vd-ink)]">运行环境能力</h2>
+          <dl className="divide-y divide-[var(--vd-border)] text-sm">
+            <div className="flex items-center justify-between py-3 first:pt-0">
               <dt className="text-[var(--vd-ink-muted)]">Python 运动学后端</dt>
-              <dd className="font-mono-tabular text-[var(--vd-ink)]">
+              <dd className="font-mono-tabular text-[var(--vd-ink)] font-medium">
                 {pipeline.backendHealth ? pipeline.backendHealth.runtime : '连接检查中'}
               </dd>
             </div>
-            <div className="flex items-center justify-between py-2 border-b border-[var(--vd-border)]">
+            <div className="flex items-center justify-between py-3">
               <dt className="text-[var(--vd-ink-muted)]">FFmpeg 视频编码器</dt>
-              <dd className="font-mono-tabular text-[var(--vd-ink)]">
+              <dd className="font-mono-tabular text-[var(--vd-ink)] font-medium">
                 {pipeline.backendHealth?.renderer.ffmpeg_available ? '可用 (MP4 / WebM)' : 'WebM 模式'}
               </dd>
             </div>
-            <div className="flex items-center justify-between py-2">
+            <div className="flex items-center justify-between py-3 last:pb-0">
               <dt className="text-[var(--vd-ink-muted)]">VLM 视频语义引擎</dt>
-              <dd className="font-mono-tabular text-[var(--vd-ink)]">Gemini Multimodal</dd>
+              <dd className="font-mono-tabular text-[var(--vd-ink)] font-medium">
+                Gemini Multimodal
+              </dd>
             </div>
           </dl>
         </section>

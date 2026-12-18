@@ -22,20 +22,31 @@ export function StudioLayout({
   onOpenExport,
   children,
 }: StudioLayoutProps) {
+  const isFullBleed = activePage === 'studio' || activePage === 'characters';
+  const hasPagePrimaryCta = activePage === 'characters';
+
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--vd-canvas)] text-[var(--vd-ink)]">
-      {/* Strictly 3-zone Top Bar Contract, zero scrollbars */}
-      <header className="sticky top-0 z-30 bg-[var(--vd-canvas)]/95 backdrop-blur-sm border-b border-[var(--vd-border)]">
-        <div className="max-w-[1400px] mx-auto px-6 h-14 flex items-center justify-between gap-8">
+    <div
+      className={`flex flex-col bg-[var(--vd-canvas)] text-[var(--vd-ink)] overflow-x-hidden ${
+        isFullBleed ? 'h-screen overflow-hidden' : 'min-h-screen'
+      }`}
+    >
+      {/* Strict 3-zone Top Bar Contract — sleek 48px architectural strip */}
+      <header className="sticky top-0 z-30 h-12 shrink-0 bg-[var(--vd-surface)] border-b border-[var(--vd-border)]">
+        <div
+          className={`h-full mx-auto px-4 lg:px-6 flex items-center justify-between gap-6 ${
+            isFullBleed ? 'w-full' : 'max-w-[1440px]'
+          }`}
+        >
           <button
             type="button"
             onClick={() => onNavigate('studio')}
-            className="font-display text-lg font-bold tracking-tight text-[var(--vd-ink)] whitespace-nowrap shrink-0 cursor-pointer"
+            className="font-display text-[16px] font-bold tracking-[-0.03em] text-[var(--vd-ink)] whitespace-nowrap shrink-0 cursor-pointer"
           >
             VectorDance
           </button>
 
-          <nav aria-label="主导航" className="flex items-center gap-7">
+          <nav aria-label="主导航" className="flex items-center gap-6 sm:gap-8 h-full">
             {NAV_ITEMS.map((item) => {
               const active = activePage === item.id;
               return (
@@ -43,7 +54,7 @@ export function StudioLayout({
                   key={item.id}
                   type="button"
                   onClick={() => onNavigate(item.id)}
-                  className={`relative py-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  className={`relative h-full inline-flex items-center text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     active
                       ? 'text-[var(--vd-ink)]'
                       : 'text-[var(--vd-ink-muted)] hover:text-[var(--vd-ink)]'
@@ -62,16 +73,27 @@ export function StudioLayout({
           </nav>
 
           <div className="shrink-0">
-            <Button variant="primary" size="sm" onClick={onOpenExport}>
+            <Button
+              variant={hasPagePrimaryCta ? 'secondary' : 'primary'}
+              size="sm"
+              onClick={onOpenExport}
+              className="h-7 px-3 rounded-md text-xs whitespace-nowrap"
+            >
               导出视频
             </Button>
           </div>
         </div>
       </header>
 
-      <main className="flex-1 max-w-[1400px] w-full mx-auto px-6 py-5">
-        {children}
-      </main>
+      {isFullBleed ? (
+        <main className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
+          {children}
+        </main>
+      ) : (
+        <main className="flex-1 max-w-[1440px] w-full mx-auto px-5 lg:px-8 py-7">
+          {children}
+        </main>
+      )}
     </div>
   );
 }

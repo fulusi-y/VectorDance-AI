@@ -3,8 +3,10 @@ import { CHARACTER_RIGS } from '../data/characters';
 import { SAMPLE_DANCE_CLIPS } from '../data/sampleDances';
 import { apiClient } from '../lib/apiClient';
 import {
+  cancelActivePoseExtraction,
   extractMotionFromVideoFile,
   extractMotionFromVideoSource,
+  isExtractionCancelledError,
   type ExtractedVideoResult,
 } from '../lib/poseExtractor';
 import type { CharacterRigSpec } from '../types/character';
@@ -488,6 +490,7 @@ export function useMotionPipeline() {
 
   // Clean slate helper: clears stale intermediate outputs and resets form tuning on new upload / new run
   const resetForFreshRun = useCallback((nextSourceType: PipelineSourceType) => {
+    cancelActivePoseExtraction();
     setUploadedVideoUrl((prev) => {
       if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
       return null;
@@ -673,6 +676,7 @@ export function useMotionPipeline() {
             });
           }
         } catch (err) {
+          if (isExtractionCancelledError(err)) return;
           setUploadProgress(null);
           setStageStatuses((prev) => ({ ...prev, pose: 'error' }));
           setErrorMsg(err instanceof Error ? err.message : '预设实测视频姿态提取失败');
@@ -765,6 +769,7 @@ export function useMotionPipeline() {
         }
         return extracted;
       } catch (err) {
+        if (isExtractionCancelledError(err)) return null;
         setUploadProgress(null);
         setStageStatuses((prev) => ({ ...prev, pose: 'error' }));
         setErrorMsg(err instanceof Error ? err.message : '视频骨骼提取失败');
@@ -958,6 +963,7 @@ export function useMotionPipeline() {
           });
         }
       } catch (err) {
+        if (isExtractionCancelledError(err)) return;
         setUploadProgress(null);
         setStageStatuses((prev) => ({ ...prev, pose: 'error' }));
         setErrorMsg(err instanceof Error ? err.message : '视频姿态提取失败');

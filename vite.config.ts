@@ -37,6 +37,8 @@ export default defineConfig(() => {
       dedupe: ['react', 'react-dom'],
       alias: {
         '@': path.resolve(__dirname, '.'),
+        '@vectordance/character-engine': path.resolve(__dirname, 'packages/character-engine/src/index.ts'),
+        '@vectordance/character-assets': path.resolve(__dirname, 'packages/character-assets/src/index.ts'),
       },
     },
     server: {

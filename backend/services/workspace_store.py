@@ -39,7 +39,7 @@ class WorkspaceStore:
             record = {
                 "id": project_id,
                 "name": str(payload.get("name") or "Untitled Choreography"),
-                "character_id": str(payload.get("character_id") or "atelier_line"),
+                "character_id": str(payload.get("character_id") or "he_ran_mandarin"),
                 "dance_id": str(payload.get("dance_id") or "custom"),
                 "source_type": str(payload.get("source_type") or "preset"),
                 "video_url": payload.get("video_url"),

@@ -1,4 +1,8 @@
-import { applyRigFrameExtensions } from '../lib/characterExtensions';
+import { applyRigFrameExtensions } from './characterExtensions';
+import {
+  characterRegistry,
+  type LoadedLayeredSvgAssets,
+} from '@vectordance/character-engine';
 import type { CharacterRigSpec, SvgSlotPart, SvgSlotPathPrimitive } from '../types/character';
 import type { HandGesture, MotionFrame } from '../types/motion';
 import type { SpringState } from '../utils/bezierSpring';
@@ -18,6 +22,7 @@ export interface RenderOptions {
   backgroundColor: string | null;
   showRigOverlay?: boolean;
   springOffset?: SpringState;
+  layeredAssets?: LoadedLayeredSvgAssets | null;
 }
 
 type LimbKey = 'left_leg' | 'right_leg' | 'left_arm' | 'right_arm';
@@ -70,9 +75,12 @@ function drawCanvasHand(
   y: number,
   angleDeg: number,
   gesture: HandGesture,
-  rig: CharacterRigSpec
+  rig: CharacterRigSpec,
+  side: 'left' | 'right',
+  torsoScale: number
 ) {
   const handScale = rig.appearance?.handScale ?? 1.15;
+  const flipX = (side === 'left' ? -1 : 1) * (torsoScale >= 0 ? 1 : -1);
   const customHandSlot = rig.custom_slots?.[`hand_${gesture}` as keyof typeof rig.custom_slots];
 
   ctx.save();
@@ -81,11 +89,11 @@ function drawCanvasHand(
 
   if (customHandSlot) {
     const s = ((22 * handScale) / Math.max(1, customHandSlot.viewBox[0])) * (customHandSlot.scale ?? 1);
-    ctx.scale(s, s);
+    ctx.scale(flipX * s, s);
     ctx.translate(-customHandSlot.pivot[0], -customHandSlot.pivot[1]);
     drawPathPrimitives(ctx, customHandSlot.paths);
   } else {
-    ctx.scale(handScale, handScale);
+    ctx.scale(flipX * handScale, handScale);
     drawPathPrimitives(ctx, buildHandPrimitives(gesture, rig.palette.skin, rig.palette.ink));
   }
   ctx.restore();
@@ -115,12 +123,26 @@ export function drawCharacterToCanvas(
   ctx.save();
   ctx.scale(scaleX, scaleY);
 
+  const sp = options.springOffset || { offsetX: 0, offsetY: 0, velocityX: 0, velocityY: 0 };
+
+  if (options.layeredAssets) {
+    characterRegistry.getRenderer('layered-svg-hybrid').render(ctx, options.layeredAssets, {
+      frame,
+      spring: sp,
+      stageWidth: 400,
+      stageHeight: 440,
+      isDarkStage: backgroundColor ? backgroundColor === '#0E1014' : false,
+      showRigOverlay: options.showRigOverlay,
+    });
+    ctx.restore();
+    return;
+  }
+
   const pose = solveCharacterKinematics(frame, rig, 400, 440);
   const p = rig.proportions;
   const pal = rig.palette;
   const garment = rig.appearance?.garment ?? 'cropped_studio';
   const trouserRatio = rig.appearance?.trouserLength ?? 0.9;
-  const sp = options.springOffset || { offsetX: 0, offsetY: 0, velocityX: 0, velocityY: 0 };
 
   const torsoLayers = buildTorsoGarmentLayers(pose, rig, sp);
   const headPrimitives = buildHeadPrimitives(rig, pose.facing, sp);
@@ -149,18 +171,57 @@ export function drawCharacterToCanvas(
         : pal.skin;
     const cuffPt = lerpPoint(elbow, wrist, garment === 'silk_hanfu' ? 0.72 : 0.48);
 
-    if (rig.custom_slots?.upper_arm) {
-      drawCustomSegmentSlot(ctx, rig.custom_slots.upper_arm, shoulder, elbow);
+    const upperPath = buildTaperedLimbPath(
+      shoulder,
+      elbow,
+      garment === 'silk_hanfu' ? rSh * 1.1 : rSh,
+      garment === 'silk_hanfu' ? rEl * 1.35 : rEl
+    );
+    const forePath = buildTaperedLimbPath(elbow, wrist, rEl, rWr);
+    const useSeamlessSkinArm = !rig.custom_slots?.upper_arm && !rig.custom_slots?.forearm && !hasSleeve;
+
+    if (useSeamlessSkinArm) {
+      drawPathPrimitives(ctx, [
+        { d: upperPath, fill: 'none', stroke: pal.ink, strokeWidth: 3.4 },
+        { d: forePath, fill: 'none', stroke: pal.ink, strokeWidth: 3.4 },
+      ]);
+      ctx.beginPath();
+      ctx.arc(elbow.x, elbow.y, rEl * 0.96, 0, Math.PI * 2);
+      ctx.strokeStyle = pal.ink;
+      ctx.lineWidth = 3.4;
+      ctx.stroke();
+      drawPathPrimitives(ctx, [{ d: upperPath, fill: upperFill, stroke: 'none' }]);
+      ctx.beginPath();
+      ctx.arc(elbow.x, elbow.y, rEl * 0.98, 0, Math.PI * 2);
+      ctx.fillStyle = pal.skin;
+      ctx.fill();
+      drawPathPrimitives(ctx, [{ d: forePath, fill: pal.skin, stroke: 'none' }]);
     } else {
-      drawLimbPath(
-        buildTaperedLimbPath(
-          shoulder,
-          elbow,
-          garment === 'silk_hanfu' ? rSh * 1.1 : rSh,
-          garment === 'silk_hanfu' ? rEl * 1.35 : rEl
-        ),
-        upperFill
-      );
+      if (rig.custom_slots?.upper_arm) {
+        drawCustomSegmentSlot(ctx, rig.custom_slots.upper_arm, shoulder, elbow);
+      } else {
+        drawLimbPath(upperPath, upperFill);
+      }
+
+      if (rig.custom_slots?.forearm) {
+        drawCustomSegmentSlot(ctx, rig.custom_slots.forearm, elbow, wrist);
+      } else if (hasSleeve) {
+        drawLimbPath(forePath, garment === 'mecha_chassis' ? pal.secondary : pal.skin, 1.7);
+        if (garment !== 'mecha_chassis') {
+          drawLimbPath(
+            buildTaperedLimbPath(
+              elbow,
+              cuffPt,
+              garment === 'silk_hanfu' ? rEl * 1.38 : rEl * 1.08,
+              garment === 'silk_hanfu' ? rWr * 1.55 : rWr * 1.15
+            ),
+            garment === 'silk_hanfu' ? pal.secondary : pal.primary,
+            1.6
+          );
+        }
+      } else {
+        drawLimbPath(forePath, pal.skin, 1.7);
+      }
     }
 
     if (garment === 'cropped_studio') {
@@ -175,26 +236,6 @@ export function drawCharacterToCanvas(
       drawLimbPath(buildTaperedLimbPath(shoulder, lerpPoint(shoulder, elbow, 0.48), rSh * 1.15, rSh * 1.05), pal.secondary, 1.6);
     }
 
-    if (rig.custom_slots?.forearm) {
-      drawCustomSegmentSlot(ctx, rig.custom_slots.forearm, elbow, wrist);
-    } else if (hasSleeve) {
-      drawLimbPath(buildTaperedLimbPath(elbow, wrist, rEl, rWr), garment === 'mecha_chassis' ? pal.secondary : pal.skin, 1.7);
-      if (garment !== 'mecha_chassis') {
-        drawLimbPath(
-          buildTaperedLimbPath(
-            elbow,
-            cuffPt,
-            garment === 'silk_hanfu' ? rEl * 1.38 : rEl * 1.08,
-            garment === 'silk_hanfu' ? rWr * 1.55 : rWr * 1.15
-          ),
-          garment === 'silk_hanfu' ? pal.secondary : pal.primary,
-          1.6
-        );
-      }
-    } else {
-      drawLimbPath(buildTaperedLimbPath(elbow, wrist, rEl, rWr), pal.skin, 1.7);
-    }
-
     if (garment === 'mecha_chassis') {
       ctx.beginPath();
       ctx.arc(elbow.x, elbow.y, rEl * 0.95, 0, Math.PI * 2);
@@ -205,7 +246,7 @@ export function drawCharacterToCanvas(
       ctx.stroke();
     }
 
-    drawCanvasHand(ctx, wrist.x, wrist.y, handDeg, gesture, rig);
+    drawCanvasHand(ctx, wrist.x, wrist.y, handDeg, gesture, rig, side, pose.torsoScale);
   };
 
   const renderLeg = (side: 'left' | 'right') => {
@@ -218,28 +259,35 @@ export function drawCharacterToCanvas(
     const rKnee = p.limbThickness * 0.42;
     const rAnk = p.limbThickness * 0.3;
     const cuffPt = lerpPoint(knee, ankle, trouserRatio);
+    const isSkirtGarment = garment === 'chibi_tunic' || garment === 'mandarin_suit';
     const legSkinOrStocking = garment === 'chibi_tunic' ? '#FAF7F0' : pal.skin;
-    const pantColor = garment === 'chibi_tunic' ? legSkinOrStocking : pal.primary;
+    const pantColor = isSkirtGarment ? legSkinOrStocking : pal.primary;
+    const thighPath = buildTaperedLimbPath(
+      hip,
+      knee,
+      garment === 'street_jacket' ? rHip * 1.12 : rHip,
+      garment === 'street_jacket' ? rKnee * 1.18 : rKnee
+    );
+    const shinPath = buildTaperedLimbPath(knee, ankle, rKnee, rAnk);
+    const useSeamlessLeg = !rig.custom_slots?.thigh && !rig.custom_slots?.shin && garment !== 'mecha_chassis';
 
-    if (rig.custom_slots?.thigh) {
-      drawCustomSegmentSlot(ctx, rig.custom_slots.thigh, hip, knee);
-    } else {
-      drawLimbPath(
-        buildTaperedLimbPath(
-          hip,
-          knee,
-          garment === 'street_jacket' ? rHip * 1.12 : rHip,
-          garment === 'street_jacket' ? rKnee * 1.18 : rKnee
-        ),
-        pantColor
-      );
-    }
-
-    if (rig.custom_slots?.shin) {
-      drawCustomSegmentSlot(ctx, rig.custom_slots.shin, knee, ankle);
-    } else {
-      drawLimbPath(buildTaperedLimbPath(knee, ankle, rKnee, rAnk), legSkinOrStocking, 1.7);
-      if (garment !== 'chibi_tunic') {
+    if (useSeamlessLeg) {
+      drawPathPrimitives(ctx, [
+        { d: thighPath, fill: 'none', stroke: pal.ink, strokeWidth: 3.4 },
+        { d: shinPath, fill: 'none', stroke: pal.ink, strokeWidth: 3.4 },
+      ]);
+      ctx.beginPath();
+      ctx.arc(knee.x, knee.y, rKnee * 0.98, 0, Math.PI * 2);
+      ctx.strokeStyle = pal.ink;
+      ctx.lineWidth = 3.4;
+      ctx.stroke();
+      drawPathPrimitives(ctx, [{ d: thighPath, fill: pantColor, stroke: 'none' }]);
+      ctx.beginPath();
+      ctx.arc(knee.x, knee.y, rKnee * 1.0, 0, Math.PI * 2);
+      ctx.fillStyle = pantColor;
+      ctx.fill();
+      drawPathPrimitives(ctx, [{ d: shinPath, fill: legSkinOrStocking, stroke: 'none' }]);
+      if (!isSkirtGarment) {
         drawLimbPath(
           buildTaperedLimbPath(
             knee,
@@ -247,9 +295,33 @@ export function drawCharacterToCanvas(
             garment === 'street_jacket' ? rKnee * 1.18 : rKnee * 1.06,
             garment === 'street_jacket' ? rAnk * 1.35 : rAnk * 1.18
           ),
-          garment === 'mecha_chassis' ? pal.secondary : pal.primary,
-          1.7
+          pal.primary,
+          1.6
         );
+      }
+    } else {
+      if (rig.custom_slots?.thigh) {
+        drawCustomSegmentSlot(ctx, rig.custom_slots.thigh, hip, knee);
+      } else {
+        drawLimbPath(thighPath, pantColor);
+      }
+
+      if (rig.custom_slots?.shin) {
+        drawCustomSegmentSlot(ctx, rig.custom_slots.shin, knee, ankle);
+      } else {
+        drawLimbPath(shinPath, legSkinOrStocking, 1.7);
+        if (!isSkirtGarment) {
+          drawLimbPath(
+            buildTaperedLimbPath(
+              knee,
+              cuffPt,
+              garment === 'street_jacket' ? rKnee * 1.18 : rKnee * 1.06,
+              garment === 'street_jacket' ? rAnk * 1.35 : rAnk * 1.18
+            ),
+            garment === 'mecha_chassis' ? pal.secondary : pal.primary,
+            1.7
+          );
+        }
       }
     }
 
@@ -277,18 +349,18 @@ export function drawCharacterToCanvas(
     else renderArm('right');
   };
 
-  // Ground shadow
+  // Ground shadow scaled dynamically to character hip proportion
   const shadowY = Math.min(
     416,
     Math.max(360, pose.leftAnkle.y, pose.rightAnkle.y, pose.leftFootTip.y, pose.rightFootTip.y) + 6
   );
   ctx.fillStyle = 'rgba(20,20,19,0.10)';
   ctx.beginPath();
-  ctx.ellipse(pose.hipCenter.x, shadowY, 42, 7, 0, 0, Math.PI * 2);
+  ctx.ellipse(pose.hipCenter.x, shadowY, Math.max(28, p.hipWidth * 1.28), 6.5, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Secondary scarf ribbon
-  if (rig.spring.enabled && rig.spring.feature === 'scarf') {
+  // Secondary scarf ribbon (parity with SvgCharacterStage: only when springOffset enabled)
+  if (rig.spring.enabled && options.springOffset && rig.spring.feature === 'scarf') {
     ctx.beginPath();
     ctx.moveTo(pose.shoulderCenter.x, pose.shoulderCenter.y + 4);
     ctx.quadraticCurveTo(
@@ -303,10 +375,10 @@ export function drawCharacterToCanvas(
     ctx.stroke();
   }
 
-  // Back hair
+  // Back hair (negated angle aligns with polarDown FK convention)
   ctx.save();
   ctx.translate(pose.headCenter.x, pose.headCenter.y);
-  ctx.rotate((pose.headDeg * Math.PI) / 180);
+  ctx.rotate((-pose.headDeg * Math.PI) / 180);
   drawPathPrimitives(ctx, headPrimitives.backHair);
   ctx.restore();
 
@@ -330,7 +402,7 @@ export function drawCharacterToCanvas(
     const tSlot = rig.custom_slots.torso;
     ctx.save();
     ctx.translate(pose.shoulderCenter.x, pose.shoulderCenter.y);
-    ctx.rotate((pose.spineDeg * Math.PI) / 180);
+    ctx.rotate((-pose.spineDeg * Math.PI) / 180);
     ctx.scale(
       (p.shoulderWidth * pose.torsoScale) / Math.max(1, tSlot.viewBox[0]),
       p.torsoHeight / Math.max(1, tSlot.viewBox[1])
@@ -342,6 +414,30 @@ export function drawCharacterToCanvas(
     drawPathPrimitives(ctx, torsoLayers.upperLayers);
   }
 
+  // Optional custom accessory slot
+  if (rig.custom_slots?.accessory) {
+    const aSlot = rig.custom_slots.accessory;
+    const as =
+      (p.shoulderWidth * Math.sign(pose.torsoScale || 1) * (aSlot.scale ?? 1)) /
+      Math.max(1, aSlot.viewBox[0]);
+    ctx.save();
+    ctx.translate(pose.shoulderCenter.x, pose.shoulderCenter.y);
+    ctx.rotate((-pose.spineDeg * Math.PI) / 180);
+    ctx.scale(as, Math.abs(as));
+    ctx.translate(-aSlot.pivot[0], -aSlot.pivot[1]);
+    drawPathPrimitives(ctx, aSlot.paths);
+    ctx.restore();
+  }
+
+  // Chest-drape front hair (e.g. twin braids)
+  if (headPrimitives.frontHair.length > 0) {
+    ctx.save();
+    ctx.translate(pose.headCenter.x, pose.headCenter.y);
+    ctx.rotate((-pose.headDeg * Math.PI) / 180);
+    drawPathPrimitives(ctx, headPrimitives.frontHair);
+    ctx.restore();
+  }
+
   for (const item of items) {
     if (item.z <= 0.025) renderLimbKey(item.key);
   }
@@ -349,10 +445,14 @@ export function drawCharacterToCanvas(
   // Head
   ctx.save();
   ctx.translate(pose.headCenter.x, pose.headCenter.y);
-  ctx.rotate((pose.headDeg * Math.PI) / 180);
+  ctx.rotate((-pose.headDeg * Math.PI) / 180);
   if (rig.custom_slots?.head) {
     const hSlot = rig.custom_slots.head;
-    const hs = ((p.headRadius * 2.4 * (hSlot.scale ?? 1)) / Math.max(1, hSlot.viewBox[0]));
+    const hs =
+      Math.min(
+        (p.headRadius * 2.45) / Math.max(1, hSlot.viewBox[0]),
+        (p.headRadius * 2.45) / Math.max(1, hSlot.viewBox[1])
+      ) * (hSlot.scale ?? 1);
     ctx.scale(hs, hs);
     ctx.translate(-hSlot.pivot[0], -hSlot.pivot[1]);
     drawPathPrimitives(ctx, hSlot.paths);

@@ -106,33 +106,40 @@ function buildFullTurnFrames(): MotionFrame[] {
     const t = Number((i / 30).toFixed(3));
     const p = (i / total) * Math.PI * 2;
     const scale = Math.cos(p);
-    const facing = scale > 0.35 ? 'front' : scale < -0.35 ? 'back' : Math.sin(p) >= 0 ? 'right' : 'left';
+    const sinP = Math.sin(p);
+    const facing = scale > 0.35 ? 'front' : scale < -0.35 ? 'back' : sinP >= 0 ? 'right' : 'left';
     frames.push({
       t,
       is_keyframe: i % 30 === 0,
       events: [],
-      root: { x: 0.5, y: 0.53, rotation: 0, facing, torso_scale: Number(scale.toFixed(3)) },
+      root: {
+        x: 0.5,
+        y: 0.53 - Math.abs(sinP) * 0.012,
+        rotation: 0,
+        facing,
+        torso_scale: Number(scale.toFixed(3)),
+      },
       joints: {
-        spine_tilt: Math.sin(p) * 5,
-        head_tilt: 0,
-        left_shoulder: 38,
-        left_elbow: 36,
-        right_shoulder: -38,
-        right_elbow: -36,
-        left_hip: 8,
-        left_knee: -10,
-        left_ankle: scale >= 0 ? 68 : -68,
-        right_hip: -8,
-        right_knee: 10,
-        right_ankle: scale >= 0 ? -68 : 68,
+        spine_tilt: sinP * 6.5,
+        head_tilt: -sinP * 8.0,
+        left_shoulder: 48 + sinP * 22,
+        left_elbow: 46 + Math.cos(p) * 14,
+        right_shoulder: -48 + sinP * 22,
+        right_elbow: -46 - Math.cos(p) * 14,
+        left_hip: 7 + sinP * 7,
+        left_knee: -8 - Math.max(0, sinP) * 14,
+        left_ankle: 68 + Math.max(0, sinP) * 16,
+        right_hip: -7 + sinP * 7,
+        right_knee: 8 + Math.max(0, -sinP) * 14,
+        right_ankle: -68 - Math.max(0, -sinP) * 16,
       },
       confidence: { spine_tilt: 0.98 },
-      hand_gestures: { left: 'open', right: 'open' },
+      hand_gestures: { left: 'open', right: 'orchid' },
       limb_depths: {
-        left_arm: Math.sin(p) * 0.12,
-        right_arm: -Math.sin(p) * 0.12,
-        left_leg: Math.sin(p) * 0.1,
-        right_leg: -Math.sin(p) * 0.1,
+        left_arm: sinP * 0.12,
+        right_arm: -sinP * 0.12,
+        left_leg: sinP * 0.1,
+        right_leg: -sinP * 0.1,
       },
     });
   }

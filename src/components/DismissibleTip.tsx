@@ -5,6 +5,7 @@ interface DismissibleTipProps {
   body: string;
   visible: boolean;
   onDismiss: () => void;
+  compact?: boolean;
 }
 
 export function DismissibleTip({
@@ -12,28 +13,31 @@ export function DismissibleTip({
   body,
   visible,
   onDismiss,
+  compact = false,
 }: DismissibleTipProps) {
   if (!visible) return null;
 
   return (
     <aside
       aria-label={title}
-      className="flex items-start justify-between gap-4 px-4 py-3 rounded-xl bg-[var(--vd-surface)] border border-[var(--vd-border)] text-sm"
+      className={`flex items-center justify-between gap-3 rounded-xl bg-[var(--vd-surface-subtle)] border border-[var(--vd-border)] ${
+        compact ? 'px-3.5 py-2 text-xs' : 'px-4 py-2.5 text-[13px]'
+      }`}
     >
-      <div className="flex items-start gap-3 min-w-0">
-        <Info className="w-4 h-4 mt-0.5 shrink-0 text-[var(--vd-accent)]" />
-        <p className="text-[var(--vd-ink-muted)] leading-relaxed">
-          <span className="font-medium text-[var(--vd-ink)] mr-2">{title}</span>
-          {body}
+      <div className="flex items-center gap-2.5 min-w-0">
+        <Info className="w-3.5 h-3.5 shrink-0 text-[var(--vd-accent)]" />
+        <p className="text-[var(--vd-ink-muted)] leading-snug truncate">
+          <span className="font-medium text-[var(--vd-ink)] mr-1.5">{title}</span>
+          <span>{body}</span>
         </p>
       </div>
       <button
         type="button"
         onClick={onDismiss}
         aria-label="关闭提示"
-        className="p-1.5 -m-1 rounded-md text-[var(--vd-ink-muted)] hover:text-[var(--vd-ink)] hover:bg-[var(--vd-surface-muted)] transition-colors shrink-0 cursor-pointer"
+        className="p-1 rounded-md text-[var(--vd-ink-muted)] hover:text-[var(--vd-ink)] hover:bg-[var(--vd-surface-muted)] transition-colors shrink-0 cursor-pointer"
       >
-        <X className="w-4 h-4" />
+        <X className="w-3.5 h-3.5" />
       </button>
     </aside>
   );

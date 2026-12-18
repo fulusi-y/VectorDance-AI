@@ -20,6 +20,7 @@ export const CHARACTER_SLOT_SPEC: CharacterSlotMeta[] = [
   { slot: 'hand_orchid', label: '#vd-hand-orchid 兰花指', requiredForSvg: false, anchorRule: '兰花指手势自动切图替换' },
   { slot: 'hand_point', label: '#vd-hand-point 食指点指', requiredForSvg: false, anchorRule: '点指手势自动切图替换' },
   { slot: 'hand_fist', label: '#vd-hand-fist 握拳', requiredForSvg: false, anchorRule: '握拳手势自动切图替换' },
+  { slot: 'accessory', label: '#vd-accessory 胸前配饰/飘带', requiredForSvg: false, anchorRule: '跟随躯干肩部中心与 -spineDeg 旋转，位于服装上层' },
 ];
 
 export type RetargetFrameHook = (frame: MotionFrame, rig: CharacterRigSpec) => MotionFrame;

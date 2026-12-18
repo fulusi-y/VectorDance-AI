@@ -41,9 +41,56 @@ const LANDMARK_MAP: Array<[string, number]> = [
   ['right_foot_index', 32],
 ];
 
+export class ExtractionCancelledError extends Error {
+  constructor() {
+    super('Pose extraction cancelled by newer request');
+    this.name = 'ExtractionCancelledError';
+  }
+}
+
+export function isExtractionCancelledError(err: unknown): boolean {
+  return err instanceof ExtractionCancelledError || (err instanceof Error && err.name === 'ExtractionCancelledError');
+}
+
 let poseLandmarkerPromise: Promise<PoseLandmarker> | null = null;
 let handLandmarkerPromise: Promise<HandLandmarker> | null = null;
-let monotonicTimestampMs = 0;
+let lastPoseTimestampMs = 0;
+let lastHandTimestampMs = 0;
+let activeExtractionId = 0;
+
+export function cancelActivePoseExtraction(): void {
+  activeExtractionId += 1;
+}
+
+function nextPoseTimestampMs(stepMs: number): number {
+  const nowMs = Math.floor(performance.now());
+  lastPoseTimestampMs = Math.max(lastPoseTimestampMs + Math.max(1, stepMs), nowMs);
+  return lastPoseTimestampMs;
+}
+
+function nextHandTimestampMs(stepMs: number): number {
+  const nowMs = Math.floor(performance.now());
+  lastHandTimestampMs = Math.max(lastHandTimestampMs + Math.max(1, stepMs), nowMs);
+  return lastHandTimestampMs;
+}
+
+function resetPoseLandmarker(instance?: PoseLandmarker): void {
+  try {
+    instance?.close();
+  } catch {
+    // Ignore close errors on already-failed graphs
+  }
+  poseLandmarkerPromise = null;
+}
+
+function resetHandLandmarker(instance?: HandLandmarker): void {
+  try {
+    instance?.close();
+  } catch {
+    // Ignore close errors on already-failed graphs
+  }
+  handLandmarkerPromise = null;
+}
 
 async function getPoseLandmarker(): Promise<PoseLandmarker> {
   if (!poseLandmarkerPromise) {
@@ -151,6 +198,13 @@ export async function extractMotionFromVideoSource(
   onProgress?: (pct: number) => void,
   options?: { captureHands?: boolean }
 ): Promise<ExtractedVideoResult> {
+  const runId = ++activeExtractionId;
+  const assertActive = () => {
+    if (runId !== activeExtractionId) {
+      throw new ExtractionCancelledError();
+    }
+  };
+
   const captureHands = Boolean(options?.captureHands);
   const isFile = typeof source !== 'string';
   const url = isFile ? URL.createObjectURL(source) : source;
@@ -172,10 +226,12 @@ export async function extractMotionFromVideoSource(
       video.onloadedmetadata = () => resolve();
       video.onerror = () => reject(new Error('无法读取该视频文件格式，请尝试 MP4 或 WebM。'));
     });
+    assertActive();
 
     const rawDuration = video.duration && Number.isFinite(video.duration) ? video.duration : 6;
     const duration = Math.min(25, Math.max(1.2, rawDuration));
     const sampleFps = 24;
+    const frameStepMs = Math.round(1000 / sampleFps);
     const totalSamples = Math.floor(duration * sampleFps);
 
     const vw = video.videoWidth || 480;
@@ -210,9 +266,9 @@ export async function extractMotionFromVideoSource(
     ]);
 
     const poseLandmarker = await getPoseLandmarker();
+    assertActive();
     const handLandmarker = captureHands ? await getHandLandmarker() : null;
-    monotonicTimestampMs += 5000;
-    const sessionBaseMs = monotonicTimestampMs;
+    assertActive();
 
     const keyframeImages: Array<{ t: number; imageBase64: string }> = [];
     const rawFrames: RawPoseFrame[] = [];
@@ -221,19 +277,26 @@ export async function extractMotionFromVideoSource(
     let lastRightGesture: HandGesture = 'relaxed';
 
     for (let i = 0; i <= totalSamples; i += 1) {
+      assertActive();
       const t = Math.min(rawDuration - 0.01, i / sampleFps);
       await new Promise<void>((resolve) => {
         if (Math.abs(video.currentTime - t) < 0.005 && video.readyState >= 2) {
           resolve();
           return;
         }
-        const handleSeeked = () => {
-          video.removeEventListener('seeked', handleSeeked);
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timer);
+          video.removeEventListener('seeked', done);
           resolve();
         };
-        video.addEventListener('seeked', handleSeeked);
+        const timer = window.setTimeout(done, 2500);
+        video.addEventListener('seeked', done);
         video.currentTime = Math.max(0, t);
       });
+      assertActive();
 
       ctx.drawImage(video, 0, 0, width, height);
 
@@ -245,9 +308,14 @@ export async function extractMotionFromVideoSource(
         });
       }
 
-      const tsMs = sessionBaseMs + Math.round((i / sampleFps) * 1000) + i;
-      monotonicTimestampMs = Math.max(monotonicTimestampMs, tsMs);
-      const poseResult = poseLandmarker.detectForVideo(canvas, tsMs);
+      const poseTsMs = nextPoseTimestampMs(frameStepMs);
+      let poseResult;
+      try {
+        poseResult = poseLandmarker.detectForVideo(canvas, poseTsMs);
+      } catch (err) {
+        resetPoseLandmarker(poseLandmarker);
+        throw err;
+      }
       const landmarks = poseResult.landmarks?.[0];
 
       let keypoints: RawPoseFrame['keypoints'];
@@ -293,7 +361,14 @@ export async function extractMotionFromVideoSource(
       let rightGesture: HandGesture = lastRightGesture;
 
       if (handLandmarker) {
-        const handRes = handLandmarker.detectForVideo(canvas, tsMs);
+        const handTsMs = nextHandTimestampMs(frameStepMs);
+        let handRes;
+        try {
+          handRes = handLandmarker.detectForVideo(canvas, handTsMs);
+        } catch (err) {
+          resetHandLandmarker(handLandmarker);
+          throw err;
+        }
         const hands = handRes.landmarks ?? [];
         const lwPt = keypoints.left_wrist;
         const rwPt = keypoints.right_wrist;
@@ -350,6 +425,9 @@ export async function extractMotionFromVideoSource(
       keyframeImages,
     };
   } finally {
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
     if (isFile) {
       URL.revokeObjectURL(url);
     }

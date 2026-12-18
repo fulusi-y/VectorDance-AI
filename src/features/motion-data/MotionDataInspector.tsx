@@ -113,7 +113,7 @@ export function MotionDataInspector({
       </div>
 
       {activeTab === 'curves' && (
-        <section className="p-5 rounded-xl bg-[var(--vd-surface)] border border-[var(--vd-border)] space-y-4">
+        <section className="p-5 rounded-2xl bg-[var(--vd-surface)] border border-[var(--vd-border)] space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <h2 className="text-sm font-semibold text-[var(--vd-ink)]">
@@ -206,7 +206,7 @@ export function MotionDataInspector({
       )}
 
       {activeTab === 'vlm' && (
-        <section className="p-5 rounded-xl bg-[var(--vd-surface)] border border-[var(--vd-border)] space-y-5">
+        <section className="p-5 rounded-2xl bg-[var(--vd-surface)] border border-[var(--vd-border)] space-y-5">
           {vlmAnalysis && (vlmAnalysis.phases.length > 0 || vlmAnalysis.events.length > 0) ? (
             <>
               <div className="pb-3 border-b border-[var(--vd-border)]">
@@ -278,7 +278,7 @@ export function MotionDataInspector({
       )}
 
       {activeTab === 'json' && (
-        <section className="p-5 rounded-xl bg-[var(--vd-surface)] border border-[var(--vd-border)] space-y-3">
+        <section className="p-5 rounded-2xl bg-[var(--vd-surface)] border border-[var(--vd-border)] space-y-3">
           <div className="flex items-center justify-between text-xs text-[var(--vd-ink-muted)]">
             <span>独立中间资产协议 Motion Data v{motionData?.version ?? '1.0'}</span>
             <span>点击右侧「载入到工作台」即可驱动任意矢量角色</span>

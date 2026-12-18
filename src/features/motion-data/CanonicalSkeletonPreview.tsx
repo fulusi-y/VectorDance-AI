@@ -32,22 +32,17 @@ export function CanonicalSkeletonPreview({
   }, [activeFrame]);
 
   return (
-    <section className="rounded-xl bg-[var(--vd-surface)] border border-[var(--vd-border)] overflow-hidden flex flex-col">
-      <div className="px-4 py-3 border-b border-[var(--vd-border)] flex items-center justify-between gap-2">
-        <div>
-          <h2 className="text-sm font-semibold text-[var(--vd-ink)]">
-            标准动作中性骨架预览
-          </h2>
-          <p className="text-[11px] text-[var(--vd-ink-muted)] mt-0.5">
-            不绑定具体角色模板 · 校验原始坐标系、手型与脚踝姿态
-          </p>
-        </div>
-        <span className="font-mono-tabular text-xs text-[var(--vd-ink-muted)]">
+    <section className="rounded-2xl bg-[var(--vd-surface)] border border-[var(--vd-border)] overflow-hidden flex flex-col">
+      <div className="h-11 px-4 border-b border-[var(--vd-border)] flex items-center justify-between gap-2">
+        <h2 className="text-xs font-semibold text-[var(--vd-ink)] truncate">
+          中性标准骨架预览
+        </h2>
+        <span className="font-mono-tabular text-[11px] text-[var(--vd-ink-muted)] shrink-0">
           {formatTimecode(currentTime)}
         </span>
       </div>
 
-      <div className="bg-[#16181C] h-[360px] flex items-center justify-center relative">
+      <div className="bg-[var(--vd-stage-dark)] h-[360px] flex items-center justify-center relative">
         {pose && activeFrame ? (
           <svg viewBox="0 0 400 440" className="w-full h-full" aria-label="标准动作中性骨架预览">
             <g stroke="rgba(255,255,255,0.08)" strokeWidth="1">
@@ -113,7 +108,7 @@ export function CanonicalSkeletonPreview({
               pose.rightKnee,
               pose.rightAnkle,
             ].map((pt, i) => (
-              <circle key={i} cx={pt.x} cy={pt.y} r="3.4" fill="#EE643E" stroke="#16181C" strokeWidth="1.2" />
+              <circle key={i} cx={pt.x} cy={pt.y} r="3.4" fill="#5280FF" stroke="#111317" strokeWidth="1.2" />
             ))}
           </svg>
         ) : (

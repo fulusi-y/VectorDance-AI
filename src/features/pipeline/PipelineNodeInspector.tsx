@@ -1,16 +1,16 @@
 import {
-  ArrowRight,
   Bookmark,
-  Check,
+  ChevronRight,
   Download,
   FileJson,
-  Play,
+  PanelRightClose,
+  RefreshCw,
   SkipForward,
   Sparkles,
-  Upload,
 } from 'lucide-react';
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
+import { Select } from '../../components/Select';
 import { SliderField } from '../../components/SliderField';
 import { Tooltip } from '../../components/Tooltip';
 import { SAMPLE_DANCE_CLIPS } from '../../data/sampleDances';
@@ -75,15 +75,19 @@ interface PipelineNodeInspectorProps {
   onOpenExport: () => void;
   onNavigate: (page: AppPage, tab?: MotionLabTab) => void;
   onSeek: (t: number) => void;
+  /** Optional desktop collapse handler for maximizing the dual stage */
+  onCollapse?: () => void;
 }
 
-const STAGE_HEADERS: Record<PipelineStageId, { title: string; role: string }> = {
-  video: { title: '环节 01 · 源视频输入', role: '参数检查 · 输入源与画幅属性' },
-  pose: { title: '环节 02 · 姿态识别提取', role: '视觉采集 · MediaPipe 关键点提取' },
-  vlm: { title: '环节 03 · VLM 动作理解', role: '可选并行 · 段落与顿点语义闭环' },
-  motion: { title: '环节 04 · 标准动作数据', role: '核心中枢 · 滤波 / 导入 JSON 直驱' },
-  retarget: { title: '环节 05 · 角色驱动引擎', role: '独立消费端 · 多比例骨骼适配' },
-  export: { title: '环节 06 · 合成渲染输出', role: '终端输出 · 渲染导出与项目归档' },
+type InspectorSectionId = 'source' | 'motion' | 'retarget' | 'quality';
+
+const STAGE_TO_SECTION: Record<PipelineStageId, InspectorSectionId> = {
+  video: 'source',
+  pose: 'motion',
+  vlm: 'motion',
+  motion: 'motion',
+  retarget: 'retarget',
+  export: 'quality',
 };
 
 function formatAspectLabel(ratio: number): string {
@@ -95,6 +99,96 @@ function formatAspectLabel(ratio: number): string {
   return `${ratio.toFixed(2)}:1`;
 }
 
+function StudioSwitch({
+  checked,
+  onChange,
+  ariaLabel,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  ariaLabel: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={ariaLabel}
+      onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+        checked ? 'bg-[var(--vd-accent)]' : 'bg-[var(--vd-border-strong)]'
+      }`}
+    >
+      <span
+        className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-xs transition-transform ${
+          checked ? 'translate-x-[15px]' : 'translate-x-[3px]'
+        }`}
+      />
+    </button>
+  );
+}
+
+function InspectorSection({
+  id,
+  title,
+  summary,
+  open,
+  highlighted,
+  activeStatus,
+  onToggle,
+  sectionRef,
+  children,
+}: {
+  id: InspectorSectionId;
+  title: string;
+  summary?: string;
+  open: boolean;
+  highlighted?: boolean;
+  activeStatus?: 'running' | null;
+  onToggle: (id: InspectorSectionId) => void;
+  sectionRef?: (el: HTMLElement | null) => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <section
+      ref={sectionRef}
+      data-inspector-section={id}
+      className={`border-b border-[var(--vd-border)] transition-colors ${
+        highlighted ? 'bg-[var(--vd-accent-soft)]/35' : ''
+      }`}
+    >
+      <button
+        type="button"
+        onClick={() => onToggle(id)}
+        aria-expanded={open}
+        className="w-full h-10 px-4 flex items-center justify-between gap-2 text-left hover:bg-[var(--vd-surface-subtle)] transition-colors cursor-pointer"
+      >
+        <span className="flex items-center gap-1.5 min-w-0">
+          <ChevronRight
+            className={`w-3.5 h-3.5 text-[var(--vd-ink-muted)] shrink-0 transition-transform duration-150 ${
+              open ? 'rotate-90' : ''
+            }`}
+          />
+          <span className="text-xs font-semibold text-[var(--vd-ink)] truncate">{title}</span>
+          {activeStatus === 'running' && (
+            <span
+              aria-hidden="true"
+              className="w-1.5 h-1.5 rounded-full bg-[var(--vd-accent)] animate-pulse shrink-0"
+            />
+          )}
+        </span>
+        {summary && (
+          <span className="font-mono-tabular text-[11px] text-[var(--vd-ink-muted)] truncate shrink-0 max-w-[130px]">
+            {summary}
+          </span>
+        )}
+      </button>
+
+      {open && <div className="px-4 pb-4 pt-1.5 space-y-3.5 min-w-0">{children}</div>}
+    </section>
+  );
+}
+
 export function PipelineNodeInspector({
   focusedStage,
   stageStatuses,
@@ -103,7 +197,6 @@ export function PipelineNodeInspector({
   selectedClipId,
   customTitle,
   videoAspectRatio,
-  videoViewMode,
   rawFrameCount,
   sourceDuration,
   motionData,
@@ -121,11 +214,7 @@ export function PipelineNodeInspector({
   uploadProgress,
   isAnalyzingVlm,
   isSaving,
-  onFocusStage,
   onToggleAutoChain,
-  onSelectClip,
-  onUploadVideo,
-  onChangeVideoViewMode,
   onToggleCaptureHands,
   onRunPoseExtract,
   onImportMotionJson,
@@ -140,52 +229,99 @@ export function PipelineNodeInspector({
   onTogglePreservePeaks,
   onToggleSpringFollow,
   onSaveProject,
-  onOpenExport,
   onNavigate,
   onSeek,
+  onCollapse,
 }: PipelineNodeInspectorProps) {
-  const videoInputRef = useRef<HTMLInputElement | null>(null);
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
+  const sectionRefs = useRef<Record<InspectorSectionId, HTMLElement | null>>({
+    source: null,
+    motion: null,
+    retarget: null,
+    quality: null,
+  });
 
-  const meta = STAGE_HEADERS[focusedStage];
+  const [openSections, setOpenSections] = useState<Record<InspectorSectionId, boolean>>({
+    source: true,
+    motion: true,
+    retarget: true,
+    quality: true,
+  });
+  const [highlightedSection, setHighlightedSection] = useState<InspectorSectionId | null>(null);
+  const [showPhases, setShowPhases] = useState(false);
+
+  // Sync DAG node selection from the slide-down canvas to the unified inspector
+  useEffect(() => {
+    const target = STAGE_TO_SECTION[focusedStage];
+    setOpenSections((prev) => (prev[target] ? prev : { ...prev, [target]: true }));
+    setHighlightedSection(target);
+    const el = sectionRefs.current[target];
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+    const timer = window.setTimeout(() => {
+      setHighlightedSection((cur) => (cur === target ? null : cur));
+    }, 1100);
+    return () => window.clearTimeout(timer);
+  }, [focusedStage]);
+
+  const toggleSection = (id: InspectorSectionId) => {
+    setOpenSections((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
   const activePresetTitle =
     SAMPLE_DANCE_CLIPS.find((c) => c.id === selectedClipId)?.title ?? '实测视频';
 
-  return (
-    <aside className="h-full flex flex-col rounded-xl bg-[var(--vd-surface)] border border-[var(--vd-border)] overflow-hidden">
-      {/* Focused node header + Auto-chain switch */}
-      <div className="px-4 py-3 border-b border-[var(--vd-border)] flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-[var(--vd-ink)] truncate">{meta.title}</h2>
-          <p className="text-[11px] text-[var(--vd-ink-muted)] truncate">{meta.role}</p>
-        </div>
+  const sourceDisplayName =
+    sourceType === 'empty'
+      ? '未载入'
+      : sourceType === 'uploaded_video'
+      ? customTitle || '本地视频'
+      : sourceType === 'imported_json'
+      ? customTitle || 'Motion JSON'
+      : activePresetTitle;
 
-        <label
-          className="inline-flex items-center gap-1.5 text-xs text-[var(--vd-ink-muted)] shrink-0 cursor-pointer select-none"
-          title="开启后将自动串联执行后续环节；关闭后可先看原视频，再手动逐步触发姿态提取、滤波与驱动。"
-        >
-          <input
-            type="checkbox"
-            checked={autoChain}
-            onChange={onToggleAutoChain}
-            className="w-3.5 h-3.5 accent-[var(--vd-accent)] cursor-pointer"
-          />
-          <span>自动串联</span>
-        </label>
+  const isRunningPose = uploadProgress !== null || stageStatuses.pose === 'running';
+  const isRunningMotion =
+    isRunningPose || isAnalyzingVlm || stageStatuses.motion === 'running';
+
+  return (
+    <aside
+      aria-label="属性检查器"
+      className="h-full w-full min-w-0 flex flex-col bg-[var(--vd-surface)] overflow-hidden"
+    >
+      {/* Clean Single-Row Inspector Header with Global Pipeline Switch & Collapse Control */}
+      <div className="h-10 px-4 border-b border-[var(--vd-border)] flex items-center justify-between gap-2 shrink-0 bg-[var(--vd-surface)] min-w-0">
+        <h2 className="text-xs font-semibold text-[var(--vd-ink)] truncate">属性检查器</h2>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <div
+            className="inline-flex items-center gap-1.5 text-[11px] text-[var(--vd-ink-muted)]"
+            title="开启后上传视频或切换样本将自动串联执行姿态提取、滤波与角色驱动；关闭后可手动逐步触发。"
+          >
+            <span>自动串联</span>
+            <StudioSwitch
+              checked={autoChain}
+              onChange={() => onToggleAutoChain()}
+              ariaLabel="自动串联执行整条管线"
+            />
+          </div>
+
+          {onCollapse && (
+            <button
+              type="button"
+              onClick={onCollapse}
+              title="收起属性面板"
+              aria-label="收起属性面板"
+              className="hidden lg:inline-flex items-center justify-center w-6 h-6 rounded-md text-[var(--vd-ink-muted)] hover:text-[var(--vd-ink)] hover:bg-[var(--vd-surface-muted)] transition-colors cursor-pointer shrink-0"
+            >
+              <PanelRightClose className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Hidden inputs shared by Stage 1 & Stage 4 */}
-      <input
-        ref={videoInputRef}
-        type="file"
-        accept="video/mp4,video/webm,video/quicktime"
-        className="hidden"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) onUploadVideo(file);
-          e.target.value = '';
-        }}
-      />
+      {/* Hidden JSON input for direct Motion Data bypass */}
       <input
         ref={jsonInputRef}
         type="file"
@@ -198,559 +334,375 @@ export function PipelineNodeInspector({
         }}
       />
 
-      {/* Focused Stage Body: hairline-divided property inspector, no redundant video player */}
-      <div className="p-4 flex-1 overflow-y-auto flex flex-col justify-between gap-4">
-        {focusedStage === 'video' && (
-          <div className="space-y-4">
-            {/* Clean Key-Value Spec Table */}
-            <dl className="pb-3 border-b border-[var(--vd-border)] space-y-2 text-xs">
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-[var(--vd-ink-muted)] shrink-0">当前输入源</dt>
-                <dd className="font-medium text-[var(--vd-ink)] truncate">
-                  {sourceType === 'empty'
-                    ? '未载入'
-                    : sourceType === 'uploaded_video'
-                    ? customTitle || '本地视频'
-                    : sourceType === 'imported_json'
-                    ? `${customTitle || 'Motion JSON'} (直驱)`
-                    : activePresetTitle}
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-[var(--vd-ink-muted)] shrink-0">时长与画幅</dt>
-                <dd className="font-mono-tabular text-[var(--vd-ink)]">
-                  {sourceType === 'empty'
-                    ? '—'
-                    : hasActiveVideo
-                    ? `${sourceDuration.toFixed(1)}s · ${formatAspectLabel(videoAspectRatio)}`
-                    : `${sourceDuration.toFixed(1)}s · 无原始视频`}
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-[var(--vd-ink-muted)] shrink-0">缓存状态</dt>
-                <dd className="text-[var(--vd-ink)]">
-                  {rawFrameCount > 0
-                    ? `已提取 ${rawFrameCount} 帧并缓存`
-                    : hasActiveVideo
-                    ? '视频已就绪 · 待提取骨骼'
-                    : '等待输入'}
-                </dd>
-              </div>
-            </dl>
-
-            {/* Monitor Display Mode Control */}
-            {hasActiveVideo && (
-              <div className="pb-3 border-b border-[var(--vd-border)] flex items-center justify-between gap-2 text-xs">
-                <span className="text-[var(--vd-ink-muted)] shrink-0">左侧监视器视图</span>
-                <div className="inline-flex p-0.5 rounded-md bg-[var(--vd-canvas)] border border-[var(--vd-border)]">
-                  {(
-                    [
-                      { id: 'video', label: '原视频', disabled: false },
-                      { id: 'overlay', label: '叠加', disabled: rawFrameCount === 0 },
-                      { id: 'skeleton', label: '纯骨骼', disabled: rawFrameCount === 0 },
-                    ] as const
-                  ).map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      disabled={item.disabled}
-                      onClick={() => onChangeVideoViewMode(item.id)}
-                      className={`px-2 py-1 rounded text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                        videoViewMode === item.id
-                          ? 'bg-[var(--vd-surface)] text-[var(--vd-ink)]'
-                          : 'text-[var(--vd-ink-muted)] hover:text-[var(--vd-ink)]'
-                      }`}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Source Actions */}
-            <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-2">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => videoInputRef.current?.click()}
-                  disabled={uploadProgress !== null}
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>{hasActiveVideo ? '替换视频' : '上传视频'}</span>
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => jsonInputRef.current?.click()}
-                  disabled={uploadProgress !== null}
-                >
-                  <FileJson className="w-3.5 h-3.5" />
-                  <span>导入 JSON</span>
-                </Button>
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="inspector-preset-clip" className="text-xs text-[var(--vd-ink-muted)] block">
-                  预置舞蹈样本与实测视频
-                </label>
-                <select
-                  id="inspector-preset-clip"
-                  value={sourceType === 'preset' ? selectedClipId : ''}
-                  disabled={uploadProgress !== null}
-                  onChange={(e) => {
-                    if (e.target.value) onSelectClip(e.target.value);
-                  }}
-                  className="w-full text-xs bg-[var(--vd-canvas)] border border-[var(--vd-border)] rounded-lg px-2.5 py-2 text-[var(--vd-ink)] cursor-pointer disabled:opacity-50"
-                >
-                  <option value="" disabled>
-                    选择预置实测视频或骨骼基准…
-                  </option>
-                  {SAMPLE_DANCE_CLIPS.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.videoUrl ? '[实测视频] ' : '[骨骼样片] '}
-                      {c.title} ({c.bpm} BPM)
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {!autoChain && hasActiveVideo && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="w-full"
-                  onClick={() => {
-                    onFocusStage('pose');
-                    onRunPoseExtract();
-                  }}
-                >
-                  <Play className="w-3.5 h-3.5" />
-                  <span>进入环节 02：姿态识别提取</span>
-                </Button>
-              )}
+      {/* Unified Scrollable Hairline Accordion Body */}
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
+        {/* Section 1: Source Metadata & Protocol Asset (zero duplication with left stage controls) */}
+        <InspectorSection
+          id="source"
+          title="输入与协议"
+          summary={rawFrameCount > 0 ? `${rawFrameCount} 帧` : undefined}
+          open={openSections.source}
+          highlighted={highlightedSection === 'source'}
+          onToggle={toggleSection}
+          sectionRef={(el) => {
+            sectionRefs.current.source = el;
+          }}
+        >
+          <dl className="space-y-1.5 text-xs">
+            <div className="flex items-center justify-between gap-3 min-w-0">
+              <dt className="text-[var(--vd-ink-muted)] shrink-0">输入源</dt>
+              <dd className="font-medium text-[var(--vd-ink)] truncate text-right">
+                {sourceDisplayName}
+              </dd>
             </div>
+            <div className="flex items-center justify-between gap-3 min-w-0">
+              <dt className="text-[var(--vd-ink-muted)] shrink-0">时长画幅</dt>
+              <dd className="font-mono-tabular text-[var(--vd-ink)] truncate text-right">
+                {sourceType === 'empty'
+                  ? '—'
+                  : hasActiveVideo
+                  ? `${sourceDuration.toFixed(1)}s · ${formatAspectLabel(videoAspectRatio)}`
+                  : `${sourceDuration.toFixed(1)}s · 基准骨骼`}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-3 min-w-0">
+              <dt className="text-[var(--vd-ink-muted)] shrink-0">协议版本</dt>
+              <dd className="font-mono-tabular text-[var(--vd-ink)] truncate text-right">
+                {motionData ? `Motion v${motionData.version}` : '待生成'}
+              </dd>
+            </div>
+          </dl>
+
+          <div className="grid grid-cols-2 gap-2 pt-0.5">
+            <Button
+              variant="secondary"
+              size="sm"
+              className="w-full min-w-0 px-2"
+              onClick={() => jsonInputRef.current?.click()}
+              disabled={uploadProgress !== null}
+            >
+              <FileJson className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">导入 JSON</span>
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="w-full min-w-0 px-2"
+              disabled={!motionData}
+              onClick={() => {
+                if (!motionData) return;
+                downloadTextFile(
+                  `motion_data_${Date.now()}.json`,
+                  JSON.stringify(motionData, null, 2)
+                );
+              }}
+            >
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">导出 JSON</span>
+            </Button>
           </div>
-        )}
+        </InspectorSection>
 
-        {focusedStage === 'pose' && (
-          <div className="space-y-4">
-            <dl className="pb-3 border-b border-[var(--vd-border)] space-y-2 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <dt className="text-[var(--vd-ink-muted)]">提取进度与帧数</dt>
-                <dd className="font-mono-tabular font-medium text-[var(--vd-ink)]">
-                  {uploadProgress !== null
-                    ? `识别中 ${uploadProgress}%`
-                    : rawFrameCount > 0
-                    ? `${rawFrameCount} 帧 · ${sourceDuration.toFixed(1)}s`
-                    : '待提取'}
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <dt className="text-[var(--vd-ink-muted)]">识别模型</dt>
-                <dd className="text-[var(--vd-ink)]">
-                  {captureHands ? '全身 33 点 + 双手 42 点' : '全身 33 点（含脚跟脚尖）'}
-                </dd>
-              </div>
-              {uploadProgress !== null && (
-                <div className="pt-1">
-                  <div className="w-full h-1.5 rounded-full bg-[var(--vd-canvas)] overflow-hidden">
-                    <div
-                      className="h-full bg-[var(--vd-accent)] transition-all"
-                      style={{ width: `${uploadProgress}%` }}
-                    />
-                  </div>
-                </div>
-              )}
-            </dl>
-
-            <label className="flex items-center justify-between gap-2 text-xs cursor-pointer">
-              <span className="inline-flex items-center gap-1 font-medium text-[var(--vd-ink)]">
-                <span>手势精细识别（42 点手部模型）</span>
-                <Tooltip content="除 33 点全身+脚跟脚尖外，额外加载 Hand Landmarker 识别兰花指、食指点指、握拳与五指张开。手势舞建议开启。" />
-              </span>
-              <input
-                type="checkbox"
-                checked={captureHands}
-                onChange={(e) => onToggleCaptureHands(e.target.checked)}
-                className="w-4 h-4 accent-[var(--vd-accent)] cursor-pointer"
-              />
-            </label>
-
-            {hasActiveVideo ? (
-              <div className="space-y-2">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  className="w-full"
-                  disabled={uploadProgress !== null}
-                  onClick={onRunPoseExtract}
-                >
-                  <Play className="w-3.5 h-3.5" />
-                  <span>
-                    {uploadProgress !== null
-                      ? `MediaPipe 正在识别 (${uploadProgress}%)`
-                      : rawFrameCount > 0
-                      ? '重新提取当前视频骨骼'
-                      : '开始执行姿态识别'}
-                  </span>
-                </Button>
-
-                {rawFrameCount > 0 && (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    className="w-full"
-                    onClick={() => onChangeVideoViewMode('overlay')}
-                  >
-                    <span>在左侧查看「视频 + 骨骼叠加」</span>
-                  </Button>
-                )}
-              </div>
-            ) : (
-              <p className="text-xs text-[var(--vd-ink-muted)] leading-relaxed">
-                当前输入源为内置骨骼基准（无原始视频）。如需从实测视频抽取骨骼，请切回「环节 01」上传或选用实测视频。
-              </p>
-            )}
-
-            {!autoChain && rawFrameCount > 0 && (
-              <div className="pt-2 border-t border-[var(--vd-border)]">
-                <Button variant="secondary" size="sm" className="w-full" onClick={onRunMotionNormalize}>
-                  <Play className="w-3.5 h-3.5" />
-                  <span>下一步：生成标准 Motion Data</span>
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {focusedStage === 'vlm' && (
-          <div className="space-y-4">
-            <div className="pb-3 border-b border-[var(--vd-border)] space-y-1.5 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-medium text-[var(--vd-ink)]">{vlmAnalysis.styleLabel}</span>
-                <span className="font-mono-tabular text-[var(--vd-ink-muted)]">
-                  {vlmAnalysis.tempoEstimateBpm} BPM
+        {/* Section 2: Pose Extraction, Motion Filtering & VLM Semantics */}
+        <InspectorSection
+          id="motion"
+          title="姿态与动作"
+          summary={
+            uploadProgress !== null
+              ? `${uploadProgress}%`
+              : `${Math.round(smoothing * 100)}% 平滑`
+          }
+          open={openSections.motion}
+          highlighted={highlightedSection === 'motion'}
+          activeStatus={isRunningMotion ? 'running' : null}
+          onToggle={toggleSection}
+          sectionRef={(el) => {
+            sectionRefs.current.motion = el;
+          }}
+        >
+          {uploadProgress !== null && (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px] text-[var(--vd-ink-muted)]">
+                <span>MediaPipe 姿态提取中</span>
+                <span className="font-mono-tabular text-[var(--vd-accent)] font-medium">
+                  {uploadProgress}%
                 </span>
               </div>
-              <p className="text-[11px] text-[var(--vd-ink-muted)] leading-relaxed">
-                {vlmAnalysis.summary}
-              </p>
+              <div className="w-full h-1 rounded-full bg-[var(--vd-surface-muted)] overflow-hidden">
+                <div
+                  className="h-full bg-[var(--vd-accent)] transition-all"
+                  style={{ width: `${uploadProgress}%` }}
+                />
+              </div>
             </div>
+          )}
 
-            <div className="grid grid-cols-2 gap-2">
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={onRunVlm}
-                disabled={isAnalyzingVlm || (rawFrameCount === 0 && !motionData)}
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>{isAnalyzingVlm ? '分析中…' : '单独执行 VLM'}</span>
-              </Button>
-              <Button variant="secondary" size="sm" onClick={onSkipVlm}>
-                <SkipForward className="w-3.5 h-3.5" />
-                <span>跳过此环节</span>
-              </Button>
-            </div>
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="inline-flex items-center gap-1 text-[var(--vd-ink)] min-w-0">
+              <span className="truncate">42 点手势精细识别</span>
+              <Tooltip content="除 33 点全身+脚跟脚尖外，额外加载手部模型识别手型变化，手势舞建议开启。" />
+            </span>
+            <StudioSwitch
+              checked={captureHands}
+              onChange={onToggleCaptureHands}
+              ariaLabel="切换 42 点手势精细识别"
+            />
+          </div>
 
-            <label className="flex items-center justify-between gap-2 text-xs cursor-pointer">
-              <span className="inline-flex items-center gap-1 font-medium text-[var(--vd-ink)]">
-                <span>语义闭环调优滤波</span>
-                <Tooltip content="开启后，VLM 的动作分段强度与重拍事件将反馈给 Python OneEuro 滤波器，自动锁定顿点关键帧并分强度滤波。" />
+          <SliderField
+            id="inspector-smoothing-slider"
+            label="时序平滑强度"
+            value={smoothing}
+            min={0}
+            max={0.85}
+            step={0.05}
+            displayValue={`${Math.round(smoothing * 100)}%`}
+            tooltip="由 Python 后端执行异常点修复与 OneEuro 角路径滤波，消除高频抖动。"
+            onChange={onChangeSmoothing}
+          />
+
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="text-[var(--vd-ink)] truncate">保留舞蹈节奏波峰</span>
+            <StudioSwitch
+              checked={preservePeaks}
+              onChange={onTogglePreservePeaks}
+              ariaLabel="切换保留舞蹈节奏波峰"
+            />
+          </div>
+
+          <div className="pt-2 border-t border-[var(--vd-border)]/70 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="inline-flex items-center gap-1 text-[var(--vd-ink)] min-w-0">
+                <span className="truncate">VLM 语义调优</span>
+                {motionData?.source?.vlm_modulated && (
+                  <span className="text-[10px] font-mono-tabular text-[var(--vd-accent)] shrink-0">
+                    已生效
+                  </span>
+                )}
               </span>
-              <input
-                type="checkbox"
+              <StudioSwitch
                 checked={useVlmModulation}
                 onChange={onToggleVlmModulation}
-                className="w-4 h-4 accent-[var(--vd-accent)] cursor-pointer"
+                ariaLabel="切换 VLM 语义闭环调优"
               />
-            </label>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--vd-ink-muted)]">
+              <span className="truncate">
+                {vlmAnalysis.styleLabel} · {vlmAnalysis.tempoEstimateBpm} BPM
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={isAnalyzingVlm || (rawFrameCount === 0 && !motionData)}
+                  onClick={onRunVlm}
+                  className="inline-flex items-center gap-0.5 text-[var(--vd-accent)] hover:underline cursor-pointer disabled:opacity-40"
+                >
+                  <Sparkles className="w-3 h-3" />
+                  <span>{isAnalyzingVlm ? '分析中' : '重跑'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onSkipVlm}
+                  className="inline-flex items-center gap-0.5 hover:text-[var(--vd-ink)] cursor-pointer"
+                >
+                  <SkipForward className="w-3 h-3" />
+                  <span>跳过</span>
+                </button>
+              </div>
+            </div>
 
             {vlmAnalysis.phases.length > 0 && (
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-[var(--vd-ink)]">识别分段（点击跳转）</span>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('motion-lab', 'vlm')}
-                    className="text-[var(--vd-accent)] hover:underline cursor-pointer"
-                  >
-                    动作资产详情
-                  </button>
-                </div>
-                <div className="divide-y divide-[var(--vd-border)] border border-[var(--vd-border)] rounded-lg max-h-36 overflow-y-auto">
-                  {vlmAnalysis.phases.map((p, i) => (
-                    <button
-                      key={i}
-                      type="button"
-                      onClick={() => onSeek(p.start)}
-                      className="w-full px-2.5 py-1.5 text-left hover:bg-[var(--vd-canvas)] flex items-center justify-between gap-2 text-xs cursor-pointer"
-                    >
-                      <span className="font-medium text-[var(--vd-ink)] truncate">{p.name}</span>
-                      <span className="font-mono-tabular text-[11px] text-[var(--vd-ink-muted)] shrink-0">
-                        {formatTimecode(p.start)}
-                      </span>
-                    </button>
-                  ))}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowPhases((v) => !v)}
+                  className="w-full flex items-center justify-between text-[11px] text-[var(--vd-ink-muted)] hover:text-[var(--vd-ink)] cursor-pointer"
+                >
+                  <span>动作分段（{vlmAnalysis.phases.length}）</span>
+                  <span className="text-[var(--vd-accent)]">{showPhases ? '收起' : '展开'}</span>
+                </button>
+                {showPhases && (
+                  <div className="divide-y divide-[var(--vd-border)] border border-[var(--vd-border)] rounded-lg max-h-32 overflow-y-auto">
+                    {vlmAnalysis.phases.map((p, i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => onSeek(p.start)}
+                        className="w-full px-2.5 py-1.5 text-left hover:bg-[var(--vd-surface-subtle)] flex items-center justify-between gap-2 text-[11px] cursor-pointer"
+                      >
+                        <span className="font-medium text-[var(--vd-ink)] truncate">{p.name}</span>
+                        <span className="font-mono-tabular text-[var(--vd-ink-muted)] shrink-0">
+                          {formatTimecode(p.start)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>
-        )}
 
-        {focusedStage === 'motion' && (
-          <div className="space-y-3.5">
-            <dl className="pb-3 border-b border-[var(--vd-border)] space-y-1.5 text-xs">
-              <div className="flex items-center justify-between">
-                <dt className="text-[var(--vd-ink-muted)]">中间协议资产</dt>
-                <dd className="font-mono-tabular font-medium text-[var(--vd-ink)]">
-                  {motionData ? `${motionData.frames.length} 帧 · v${motionData.version}` : '未生成'}
-                </dd>
-              </div>
-              <p className="text-[11px] text-[var(--vd-ink-muted)]">
-                可在此直接导入 Motion Data JSON 跳过前端识别并驱动角色，或导出当前标准化数据。
-              </p>
-            </dl>
-
-            <div className="grid grid-cols-2 gap-2">
-              <Button variant="secondary" size="sm" onClick={() => jsonInputRef.current?.click()}>
-                <FileJson className="w-3.5 h-3.5" />
-                <span>导入 JSON 直驱</span>
-              </Button>
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <div className="flex items-center gap-2 min-w-0">
               <Button
                 variant="secondary"
                 size="sm"
-                disabled={!motionData}
-                onClick={() => {
-                  if (!motionData) return;
-                  downloadTextFile(`motion_data_${Date.now()}.json`, JSON.stringify(motionData, null, 2));
-                }}
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>导出 JSON</span>
-              </Button>
-            </div>
-
-            <SliderField
-              id="smoothing-slider"
-              label="时序平滑强度"
-              value={smoothing}
-              min={0}
-              max={0.85}
-              step={0.05}
-              displayValue={`${Math.round(smoothing * 100)}%`}
-              tooltip="由 Python 后端执行异常点修复与角路径滤波，消除高速动作抖动。"
-              onChange={onChangeSmoothing}
-            />
-
-            <label className="flex items-center justify-between gap-3 text-xs cursor-pointer">
-              <span className="font-medium text-[var(--vd-ink)]">保留舞蹈节奏波峰</span>
-              <input
-                type="checkbox"
-                checked={preservePeaks}
-                onChange={onTogglePreservePeaks}
-                className="w-4 h-4 accent-[var(--vd-accent)] cursor-pointer"
-              />
-            </label>
-
-            <label className="flex items-center justify-between gap-3 text-xs cursor-pointer">
-              <span className="inline-flex items-center gap-1 font-medium text-[var(--vd-ink)]">
-                <span>VLM 语义闭环调优</span>
-                {motionData?.source?.vlm_modulated && (
-                  <span className="text-[10px] font-mono-tabular text-[var(--vd-accent)]">已生效</span>
-                )}
-              </span>
-              <input
-                type="checkbox"
-                checked={useVlmModulation}
-                onChange={onToggleVlmModulation}
-                className="w-4 h-4 accent-[var(--vd-accent)] cursor-pointer"
-              />
-            </label>
-
-            <div className="flex items-center gap-2 pt-1">
-              <Button
-                variant="primary"
-                size="sm"
-                className="flex-1"
+                className="px-2.5"
                 disabled={rawFrameCount === 0}
                 onClick={onRunMotionNormalize}
               >
-                <Play className="w-3.5 h-3.5" />
-                <span>重算标准动作</span>
+                <RefreshCw className="w-3 h-3 shrink-0" />
+                <span>重算动作</span>
               </Button>
-              <Button variant="secondary" size="sm" onClick={() => onNavigate('motion-lab', 'curves')}>
-                查看曲线
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {focusedStage === 'retarget' && (
-          <div className="space-y-3.5">
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-[var(--vd-ink)]">选择驱动角色模板</span>
+              {hasActiveVideo && (
                 <button
                   type="button"
-                  onClick={() => onNavigate('characters')}
-                  className="text-[var(--vd-accent)] hover:underline cursor-pointer"
+                  disabled={uploadProgress !== null}
+                  onClick={onRunPoseExtract}
+                  className="text-[11px] text-[var(--vd-ink-muted)] hover:text-[var(--vd-ink)] whitespace-nowrap cursor-pointer disabled:opacity-40"
                 >
-                  导入 / 骨骼规范
+                  重提骨骼
                 </button>
-              </div>
-
-              <div className="divide-y divide-[var(--vd-border)] border border-[var(--vd-border)] rounded-lg max-h-40 overflow-y-auto">
-                {availableCharacters.map((char) => {
-                  const selected = char.id === activeCharacter.id;
-                  return (
-                    <button
-                      key={char.id}
-                      type="button"
-                      onClick={() => onSelectCharacter(char.id)}
-                      className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                        selected
-                          ? 'bg-[var(--vd-accent-soft)]'
-                          : 'bg-[var(--vd-surface)] hover:bg-[var(--vd-canvas)]'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-medium text-[var(--vd-ink)] truncate">
-                          {char.name}
-                          {char.isCustom ? ' · 自定义' : ''}
-                        </p>
-                        <p className="text-[11px] text-[var(--vd-ink-muted)] truncate">{char.styleTag}</p>
-                      </div>
-                      {selected && <Check className="w-3.5 h-3.5 text-[var(--vd-accent)] shrink-0" />}
-                    </button>
-                  );
-                })}
-              </div>
+              )}
             </div>
-
-            <SliderField
-              id="exaggeration-slider"
-              label="肢体幅度夸张度"
-              value={exaggeration}
-              min={0.6}
-              max={1.5}
-              step={0.05}
-              displayValue={`${exaggeration.toFixed(2)}x`}
-              tooltip="缩放动作幅度并由角色关节极限自动钳制保护。"
-              onChange={onChangeExaggeration}
-            />
-
-            <label className="flex items-center justify-between gap-3 text-xs cursor-pointer">
-              <span className="inline-flex items-center gap-1 font-medium text-[var(--vd-ink)]">
-                <span>发丝 / 裙摆弹簧跟随</span>
-                <Tooltip content="二阶阻尼弹簧模拟非骨骼饰件的惯性随动。" />
-              </span>
-              <input
-                type="checkbox"
-                checked={springFollow}
-                onChange={onToggleSpringFollow}
-                className="w-4 h-4 accent-[var(--vd-accent)] cursor-pointer"
-              />
-            </label>
-
-            <Button
-              variant="primary"
-              size="sm"
-              className="w-full"
-              disabled={!motionData}
-              onClick={onRunRetarget}
-            >
-              <Play className="w-3.5 h-3.5" />
-              <span>重算角色重定向</span>
-            </Button>
-          </div>
-        )}
-
-        {focusedStage === 'export' && (
-          <div className="space-y-4">
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
-              <div className="pb-2 border-b border-[var(--vd-border)]">
-                <dt className="text-[var(--vd-ink-muted)]">姿态还原度</dt>
-                <dd className="font-mono-tabular text-sm font-semibold text-[var(--vd-ink)] mt-0.5">
-                  {qualityReport.pose_fidelity}%
-                </dd>
-              </div>
-              <div className="pb-2 border-b border-[var(--vd-border)]">
-                <dt className="text-[var(--vd-ink-muted)]">运动连贯性</dt>
-                <dd className="font-mono-tabular text-sm font-semibold text-[var(--vd-ink)] mt-0.5">
-                  {qualityReport.temporal_smoothness}%
-                </dd>
-              </div>
-              <div className="pb-2 border-b border-[var(--vd-border)]">
-                <dt className="text-[var(--vd-ink-muted)]">关键点置信度</dt>
-                <dd className="font-mono-tabular text-sm font-semibold text-[var(--vd-ink)] mt-0.5">
-                  {qualityReport.mean_confidence}%
-                </dd>
-              </div>
-              <div className="pb-2 border-b border-[var(--vd-border)]">
-                <dt className="text-[var(--vd-ink-muted)]">关节限位触发</dt>
-                <dd className="font-mono-tabular text-sm font-semibold text-[var(--vd-ink)] mt-0.5">
-                  {qualityReport.joint_limit_clamps} 次
-                </dd>
-              </div>
-            </dl>
-
-            <div className="space-y-2">
-              <Button
-                variant="primary"
-                size="sm"
-                className="w-full"
-                disabled={stageStatuses.retarget !== 'ready'}
-                onClick={onOpenExport}
-              >
-                <span>打开渲染导出弹窗 (MP4 / WebM)</span>
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                className="w-full"
-                disabled={!motionData || isSaving}
-                onClick={onSaveProject}
-              >
-                <Bookmark className="w-3.5 h-3.5" />
-                <span>{isSaving ? '正在归档…' : '保存当前方案到历史记录'}</span>
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {/* Stepper Footer */}
-        <div className="pt-3 border-t border-[var(--vd-border)] flex items-center justify-between text-xs text-[var(--vd-ink-muted)]">
-          <span>
-            状态：
-            <span className="font-medium text-[var(--vd-ink)]">
-              {stageStatuses[focusedStage] === 'ready'
-                ? '已产出结果'
-                : stageStatuses[focusedStage] === 'skipped'
-                ? '已旁路跳过'
-                : stageStatuses[focusedStage] === 'running'
-                ? '运行中'
-                : '待执行'}
-            </span>
-          </span>
-
-          {focusedStage !== 'export' && (
             <button
               type="button"
-              onClick={() => {
-                const order: PipelineStageId[] = ['video', 'pose', 'vlm', 'motion', 'retarget', 'export'];
-                const next = order[order.indexOf(focusedStage) + 1];
-                if (next) onFocusStage(next);
-              }}
-              className="inline-flex items-center gap-1 text-[var(--vd-accent)] hover:underline cursor-pointer"
+              onClick={() => onNavigate('motion-lab', 'curves')}
+              className="text-[11px] font-medium text-[var(--vd-accent)] hover:underline whitespace-nowrap cursor-pointer shrink-0"
             >
-              <span>下一环节</span>
-              <ArrowRight className="w-3 h-3" />
+              曲线详情
             </button>
-          )}
-        </div>
+          </div>
+        </InspectorSection>
+
+        {/* Section 3: Character Selection & Retargeting */}
+        <InspectorSection
+          id="retarget"
+          title="角色驱动"
+          summary={`${exaggeration.toFixed(2)}x`}
+          open={openSections.retarget}
+          highlighted={highlightedSection === 'retarget'}
+          onToggle={toggleSection}
+          sectionRef={(el) => {
+            sectionRefs.current.retarget = el;
+          }}
+        >
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs">
+              <label htmlFor="inspector-character-select" className="text-[var(--vd-ink-muted)]">
+                当前驱动角色
+              </label>
+              <button
+                type="button"
+                onClick={() => onNavigate('characters')}
+                className="text-[11px] font-medium text-[var(--vd-accent)] hover:underline cursor-pointer"
+              >
+                角色库 / 导入
+              </button>
+            </div>
+            <Select
+              id="inspector-character-select"
+              ariaLabel="选择驱动角色模板"
+              align="right"
+              className="w-full"
+              menuMinWidth={280}
+              value={activeCharacter.id}
+              onChange={onSelectCharacter}
+              options={availableCharacters.map((char) => ({
+                value: char.id,
+                label: char.isCustom ? `${char.name} · 自定义` : char.name,
+                description: char.styleTag,
+              }))}
+            />
+          </div>
+
+          <SliderField
+            id="inspector-exaggeration-slider"
+            label="肢体幅度夸张度"
+            value={exaggeration}
+            min={0.6}
+            max={1.5}
+            step={0.05}
+            displayValue={`${exaggeration.toFixed(2)}x`}
+            tooltip="缩放动作幅度并由角色关节极限自动钳制保护。"
+            onChange={onChangeExaggeration}
+          />
+
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="inline-flex items-center gap-1 text-[var(--vd-ink)] min-w-0">
+              <span className="truncate">发丝 / 裙摆弹簧跟随</span>
+              <Tooltip content="二阶阻尼弹簧模拟非骨骼饰件的惯性随动。" />
+            </span>
+            <StudioSwitch
+              checked={springFollow}
+              onChange={() => onToggleSpringFollow()}
+              ariaLabel="切换发丝裙摆弹簧跟随"
+            />
+          </div>
+
+          <Button
+            variant="secondary"
+            size="sm"
+            className="w-full"
+            disabled={!motionData}
+            onClick={onRunRetarget}
+          >
+            <RefreshCw className="w-3 h-3 shrink-0" />
+            <span>重算角色重定向</span>
+          </Button>
+        </InspectorSection>
+
+        {/* Section 4: Quality Metrics & Archive */}
+        <InspectorSection
+          id="quality"
+          title="质量与归档"
+          summary={`${qualityReport.pose_fidelity}%`}
+          open={openSections.quality}
+          highlighted={highlightedSection === 'quality'}
+          onToggle={toggleSection}
+          sectionRef={(el) => {
+            sectionRefs.current.quality = el;
+          }}
+        >
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
+            <div className="pb-2 border-b border-[var(--vd-border)]/70">
+              <dt className="text-[11px] text-[var(--vd-ink-muted)]">姿态还原度</dt>
+              <dd className="font-mono-tabular text-sm font-semibold text-[var(--vd-ink)] mt-0.5">
+                {qualityReport.pose_fidelity}%
+              </dd>
+            </div>
+            <div className="pb-2 border-b border-[var(--vd-border)]/70">
+              <dt className="text-[11px] text-[var(--vd-ink-muted)]">运动连贯性</dt>
+              <dd className="font-mono-tabular text-sm font-semibold text-[var(--vd-ink)] mt-0.5">
+                {qualityReport.temporal_smoothness}%
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[11px] text-[var(--vd-ink-muted)]">关键点置信度</dt>
+              <dd className="font-mono-tabular text-sm font-semibold text-[var(--vd-ink)] mt-0.5">
+                {qualityReport.mean_confidence}%
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[11px] text-[var(--vd-ink-muted)]">关节限位触发</dt>
+              <dd className="font-mono-tabular text-sm font-semibold text-[var(--vd-ink)] mt-0.5">
+                {qualityReport.joint_limit_clamps} 次
+              </dd>
+            </div>
+          </dl>
+
+          <Button
+            variant="secondary"
+            size="sm"
+            className="w-full"
+            disabled={!motionData || isSaving}
+            onClick={onSaveProject}
+          >
+            <Bookmark className="w-3.5 h-3.5 shrink-0" />
+            <span>{isSaving ? '正在归档…' : '保存方案到历史记录'}</span>
+          </Button>
+        </InspectorSection>
       </div>
     </aside>
   );

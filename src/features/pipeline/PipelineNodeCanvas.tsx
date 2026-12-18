@@ -92,10 +92,9 @@ export function PipelineNodeCanvas({
   return (
     <section
       aria-label="DAG 工作流节点画布"
-      className="rounded-xl bg-[var(--vd-surface)] border border-[var(--vd-border)] overflow-x-auto"
+      className="rounded-2xl bg-[var(--vd-surface)] border border-[var(--vd-border)] overflow-x-auto"
     >
-      <div className="relative min-w-[1076px] h-[222px] bg-[radial-gradient(var(--vd-border)_1px,transparent_1px)] [background-size:18px_18px]">
-        {/* Bezier DAG Edges */}
+      <div className="relative min-w-[1076px] h-[222px] bg-[radial-gradient(var(--vd-border-strong)_1px,transparent_1px)] [background-size:20px_20px]">
         <svg
           viewBox="0 0 1076 222"
           className="absolute inset-0 w-full h-full pointer-events-none"
@@ -121,10 +120,10 @@ export function PipelineNodeCanvas({
                 <path
                   d={pathD}
                   fill="none"
-                  stroke={activeEdge ? 'var(--vd-accent)' : 'var(--vd-border)'}
-                  strokeWidth={activeEdge ? '2' : '1.5'}
+                  stroke={activeEdge ? 'var(--vd-accent)' : 'var(--vd-border-strong)'}
+                  strokeWidth={activeEdge ? '1.75' : '1.25'}
                   strokeDasharray={edge.dashed ? '4 4' : undefined}
-                  opacity={stageStatuses[edge.from] === 'skipped' ? 0.35 : 0.85}
+                  opacity={stageStatuses[edge.from] === 'skipped' ? 0.3 : 0.85}
                 />
                 {edge.label && (
                   <text
@@ -142,7 +141,6 @@ export function PipelineNodeCanvas({
           })}
         </svg>
 
-        {/* Interactive Node Cards */}
         {PIPELINE_GRAPH_NODES.map((node) => {
           const st = stageStatuses[node.id];
           const isFocused = focusedStage === node.id;
@@ -166,31 +164,30 @@ export function PipelineNodeCanvas({
                 width: `${NODE_W}px`,
                 height: `${NODE_H}px`,
               }}
-              className={`absolute rounded-lg border px-2.5 py-2 flex flex-col justify-between transition-colors cursor-pointer select-none ${
+              className={`absolute rounded-xl border px-3 py-2.5 flex flex-col justify-between transition-all duration-150 cursor-pointer select-none shadow-[var(--vd-shadow-sm)] ${
                 isFocused
-                  ? 'bg-[var(--vd-surface)] border-[var(--vd-accent)] ring-1 ring-[var(--vd-accent)]/30'
+                  ? 'bg-[var(--vd-surface)] border-[var(--vd-accent)] ring-2 ring-[var(--vd-accent)]/15'
                   : isSkipped
-                  ? 'bg-[var(--vd-canvas)]/80 border-dashed border-[var(--vd-border)] opacity-75'
-                  : 'bg-[var(--vd-surface)] border-[var(--vd-border)] hover:border-[var(--vd-ink-muted)]'
+                  ? 'bg-[var(--vd-surface-subtle)] border-dashed border-[var(--vd-border-strong)] opacity-75'
+                  : 'bg-[var(--vd-surface)] border-[var(--vd-border)] hover:border-[var(--vd-border-strong)]'
               }`}
             >
-              {/* Input / Output Port Anchors */}
               {node.id !== 'video' && (
                 <span
                   aria-hidden="true"
-                  className="absolute -left-[5px] top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-[var(--vd-surface)] border border-[var(--vd-ink-muted)]"
+                  className="absolute -left-[4px] top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-[var(--vd-surface)] border border-[var(--vd-border-strong)]"
                 />
               )}
               {node.id !== 'export' && (
                 <span
                   aria-hidden="true"
-                  className="absolute -right-[5px] top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-[var(--vd-surface)] border border-[var(--vd-accent)]"
+                  className="absolute -right-[4px] top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-[var(--vd-surface)] border border-[var(--vd-accent)]"
                 />
               )}
 
               <div className="flex items-center justify-between gap-1 text-[10px]">
                 <span className="font-mono-tabular text-[var(--vd-ink-muted)]">
-                  节点 {node.step}
+                  {node.step}
                 </span>
                 <span
                   className={`font-medium ${
@@ -222,7 +219,7 @@ export function PipelineNodeCanvas({
                         onFocusStage(node.id);
                         quickRunFor(node.id);
                       }}
-                      className="p-1 rounded hover:bg-[var(--vd-surface-muted)] text-[var(--vd-ink-muted)] hover:text-[var(--vd-accent)] cursor-pointer"
+                      className="p-1 rounded-md hover:bg-[var(--vd-surface-muted)] text-[var(--vd-ink-muted)] hover:text-[var(--vd-accent)] cursor-pointer"
                     >
                       <Play className="w-3 h-3" />
                     </button>
@@ -235,7 +232,7 @@ export function PipelineNodeCanvas({
                         e.stopPropagation();
                         onSkipVlm();
                       }}
-                      className="p-1 rounded hover:bg-[var(--vd-surface-muted)] text-[var(--vd-ink-muted)] hover:text-[var(--vd-ink)] cursor-pointer"
+                      className="p-1 rounded-md hover:bg-[var(--vd-surface-muted)] text-[var(--vd-ink-muted)] hover:text-[var(--vd-ink)] cursor-pointer"
                     >
                       <SkipForward className="w-3 h-3" />
                     </button>

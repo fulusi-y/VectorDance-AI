@@ -60,18 +60,18 @@ export function MotionTimelineBar({
   return (
     <section
       aria-label="全局同步动作时间轴"
-      className="px-4 py-3 rounded-xl bg-[var(--vd-surface)] border border-[var(--vd-border)] space-y-2.5"
+      className="shrink-0 bg-[var(--vd-surface)] border-t border-[var(--vd-border)]"
     >
-      {/* Top transport bar with clear pipeline stage attribution */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-2">
+      {/* Compact Pro NLE Transport Row */}
+      <div className="h-11 px-4 flex items-center justify-between gap-3 border-b border-[var(--vd-border)]/80">
+        <div className="flex items-center gap-1.5 min-w-0">
           <button
             type="button"
             onClick={onTogglePlay}
             aria-label={isPlaying ? '暂停播放' : '开始播放'}
-            className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[var(--vd-accent)] text-white hover:bg-[var(--vd-accent-hover)] transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-[var(--vd-accent)] text-white hover:bg-[var(--vd-accent-hover)] transition-all active:scale-95 cursor-pointer shrink-0"
           >
-            {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
+            {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 ml-0.5" />}
           </button>
 
           <button
@@ -79,7 +79,7 @@ export function MotionTimelineBar({
             onClick={() => onSeek(Math.max(0, currentTime - 1 / 30))}
             aria-label="上一帧"
             title="上一帧 (-1/30s)"
-            className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-[var(--vd-border)] text-[var(--vd-ink-muted)] hover:text-[var(--vd-ink)] hover:bg-[var(--vd-surface-muted)] transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center w-7 h-7 rounded-md text-[var(--vd-ink-muted)] hover:text-[var(--vd-ink)] hover:bg-[var(--vd-surface-muted)] transition-colors cursor-pointer shrink-0"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -89,7 +89,7 @@ export function MotionTimelineBar({
             onClick={() => onSeek(Math.min(duration, currentTime + 1 / 30))}
             aria-label="下一帧"
             title="下一帧 (+1/30s)"
-            className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-[var(--vd-border)] text-[var(--vd-ink-muted)] hover:text-[var(--vd-ink)] hover:bg-[var(--vd-surface-muted)] transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center w-7 h-7 rounded-md text-[var(--vd-ink-muted)] hover:text-[var(--vd-ink)] hover:bg-[var(--vd-surface-muted)] transition-colors cursor-pointer shrink-0"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
@@ -99,32 +99,35 @@ export function MotionTimelineBar({
             onClick={() => onSeek(0)}
             aria-label="回到起点"
             title="回到起点"
-            className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-[var(--vd-border)] text-[var(--vd-ink-muted)] hover:text-[var(--vd-ink)] hover:bg-[var(--vd-surface-muted)] transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center w-7 h-7 rounded-md text-[var(--vd-ink-muted)] hover:text-[var(--vd-ink)] hover:bg-[var(--vd-surface-muted)] transition-colors cursor-pointer shrink-0"
           >
             <RotateCcw className="w-3.5 h-3.5" />
           </button>
 
-          <span className="font-mono-tabular text-xs text-[var(--vd-ink)] ml-1.5">
+          <span className="font-mono-tabular text-xs font-medium text-[var(--vd-ink)] ml-2 whitespace-nowrap">
             {formatTimecode(currentTime)}
-            <span className="text-[var(--vd-ink-muted)]"> / {formatTimecode(duration)}</span>
+            <span className="font-normal text-[var(--vd-ink-muted)]"> / {formatTimecode(duration)}</span>
           </span>
 
-          <span className="hidden md:inline-block text-xs text-[var(--vd-ink-muted)] ml-3 pl-3 border-l border-[var(--vd-border)]">
-            同步回放轨道 · 联动 源视频 / VLM段落 / Motion关键帧 / SVG角色
-            {activePhase ? ` · 当前：${activePhase.name}` : ''}
-          </span>
+          {activePhase && (
+            <span className="hidden md:inline-block text-xs text-[var(--vd-ink-muted)] ml-3 pl-3 border-l border-[var(--vd-border)] truncate">
+              <span className="text-[var(--vd-ink)] font-medium">{activePhase.name}</span>
+              <span className="mx-1.5 opacity-40">·</span>
+              <span>{activePhase.note}</span>
+            </span>
+          )}
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--vd-surface-muted)] border border-[var(--vd-border)]/60 shrink-0">
           {[0.5, 1, 1.25].map((rate) => (
             <button
               key={rate}
               type="button"
               onClick={() => onChangeSpeed(rate)}
-              className={`px-2.5 py-1 rounded-md text-xs font-mono-tabular transition-colors cursor-pointer ${
+              className={`px-2 py-0.5 rounded text-[11px] font-mono-tabular font-medium transition-all cursor-pointer ${
                 playbackRate === rate
-                  ? 'bg-[var(--vd-ink)] text-[var(--vd-canvas)]'
-                  : 'text-[var(--vd-ink-muted)] hover:bg-[var(--vd-surface-muted)]'
+                  ? 'bg-[var(--vd-surface)] text-[var(--vd-ink)] shadow-[var(--vd-shadow-sm)]'
+                  : 'text-[var(--vd-ink-muted)] hover:text-[var(--vd-ink)]'
               }`}
             >
               {rate}x
@@ -133,14 +136,14 @@ export function MotionTimelineBar({
         </div>
       </div>
 
-      {/* Two-lane interactive NLE timeline with explicit lane labels */}
-      <div className="flex rounded-lg border border-[var(--vd-border)] bg-[var(--vd-canvas)] overflow-hidden">
-        <div className="w-24 shrink-0 border-r border-[var(--vd-border)] bg-[var(--vd-surface-muted)]/40 text-[11px] text-[var(--vd-ink-muted)] select-none">
-          <div className="h-7 px-2.5 flex items-center border-b border-[var(--vd-border)] font-medium">
-            02 VLM段落
+      {/* Edge-to-edge Hairline Two-Lane Scrubber */}
+      <div className="flex bg-[var(--vd-surface-subtle)] overflow-hidden">
+        <div className="w-16 shrink-0 border-r border-[var(--vd-border)] bg-[var(--vd-surface-muted)]/40 text-[10px] text-[var(--vd-ink-muted)] select-none">
+          <div className="h-7 px-3 flex items-center border-b border-[var(--vd-border)] font-medium">
+            语义
           </div>
-          <div className="h-5 px-2.5 flex items-center font-medium">
-            03 关键帧
+          <div className="h-5 px-3 flex items-center font-medium">
+            关键帧
           </div>
         </div>
 
@@ -171,7 +174,7 @@ export function MotionTimelineBar({
           <div className="relative h-7 border-b border-[var(--vd-border)]">
             {vlmAnalysis.phases.length === 0 ? (
               <div className="h-full px-3 flex items-center text-[11px] text-[var(--vd-ink-muted)]">
-                暂无 VLM 分段（可选环节，不影响右侧角色驱动）
+                暂无语义分段（不影响角色实时驱动）
               </div>
             ) : (
               vlmAnalysis.phases.map((phase, idx) => {
@@ -184,7 +187,7 @@ export function MotionTimelineBar({
                     style={{ left: `${left}%`, width: `${width}%` }}
                     className={`absolute top-0 bottom-0 px-2.5 flex items-center text-[11px] font-medium border-r border-[var(--vd-border)] last:border-r-0 truncate transition-colors ${
                       isCurrent
-                        ? 'bg-[var(--vd-accent-soft)] text-[var(--vd-ink)]'
+                        ? 'bg-[var(--vd-accent-soft)] text-[var(--vd-accent)]'
                         : 'text-[var(--vd-ink-muted)]'
                     }`}
                   >
@@ -196,7 +199,7 @@ export function MotionTimelineBar({
           </div>
 
           {/* Lane 2: Motion Data Keyframes */}
-          <div className="relative h-5 bg-[var(--vd-surface-muted)]/60 flex items-center">
+          <div className="relative h-5 bg-[var(--vd-surface-muted)]/35 flex items-center">
             {keyframePositions.map((kf, idx) => (
               <span
                 key={idx}
@@ -205,18 +208,18 @@ export function MotionTimelineBar({
                 className={`absolute -translate-x-1/2 rotate-45 pointer-events-none ${
                   kf.hasEvent
                     ? 'w-2 h-2 bg-[var(--vd-accent)]'
-                    : 'w-1.5 h-1.5 bg-[var(--vd-ink-muted)]/55'
+                    : 'w-1.5 h-1.5 bg-[var(--vd-border-strong)]'
                 }`}
               />
             ))}
           </div>
 
-          {/* Unified Playhead */}
+          {/* Unified Precision Playhead */}
           <div
             style={{ left: `${progressPct}%` }}
-            className="absolute top-0 bottom-0 -translate-x-1/2 w-[2px] bg-[var(--vd-accent)] pointer-events-none"
+            className="absolute top-0 bottom-0 -translate-x-1/2 w-[1.5px] bg-[var(--vd-accent)] pointer-events-none"
           >
-            <span className="block w-2.5 h-2.5 -ml-[4px] -mt-[1px] rotate-45 bg-[var(--vd-accent)]" />
+            <span className="block w-2.5 h-2.5 -ml-[4.25px] -mt-[1px] rotate-45 rounded-[1px] bg-[var(--vd-accent)]" />
           </div>
         </div>
       </div>

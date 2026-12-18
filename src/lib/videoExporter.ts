@@ -3,6 +3,10 @@ import type { MotionFrame } from '../types/motion';
 import { stepSecondarySpring, type SpringState } from '../utils/bezierSpring';
 import { sampleMotionFrameAtTime } from '../utils/interpolation';
 import { drawCharacterToCanvas } from './svgRigRuntime';
+import {
+  characterRegistry,
+  type LoadedLayeredSvgAssets,
+} from '@vectordance/character-engine';
 import { apiClient } from './apiClient';
 import { downloadBase64File } from '../utils/formatters';
 
@@ -41,6 +45,15 @@ export async function exportCharacterDanceVideo(
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D unavailable');
+
+  let layeredAssets: LoadedLayeredSvgAssets | null = null;
+  if (rig.layered_svg_url) {
+    try {
+      layeredAssets = await characterRegistry.loadAssetsByUrl(rig.layered_svg_url);
+    } catch {
+      layeredAssets = null;
+    }
+  }
 
   const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
     ? 'video/webm;codecs=vp9'
@@ -90,6 +103,7 @@ export async function exportCharacterDanceVideo(
         height,
         backgroundColor: transparent ? null : '#F6F5F0',
         springOffset: spring,
+        layeredAssets,
       });
     }
     onProgress?.(Math.min(85, Math.round((i / totalFrames) * 85)));

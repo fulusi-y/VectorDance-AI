@@ -72,8 +72,8 @@ const VALID_SLOTS: CharacterSlotName[] = [
 ];
 
 const CORE_RIG_SVG_SLOTS: CharacterSlotName[] = ['head', 'torso'];
-const GARMENT_STYLES: GarmentStyle[] = ['cropped_studio', 'street_jacket', 'silk_hanfu', 'chibi_tunic', 'mecha_chassis'];
-const HAIR_STYLES: HairStyle[] = ['high_ponytail', 'short_layered', 'classic_bun', 'bob_bangs', 'mecha_crest'];
+const GARMENT_STYLES: GarmentStyle[] = ['cropped_studio', 'street_jacket', 'silk_hanfu', 'mandarin_suit', 'chibi_tunic', 'mecha_chassis'];
+const HAIR_STYLES: HairStyle[] = ['high_ponytail', 'short_layered', 'classic_bun', 'bob_bangs', 'twin_braids', 'mecha_crest'];
 const RETARGET_PROFILES: RetargetProfile[] = ['standard', 'chibi', 'mecha'];
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -478,9 +478,46 @@ export function parseStructuredRigSvg(svgText: string, fileName: string): RigVal
   const custom_slots: Partial<Record<CharacterSlotName, SvgSlotPart>> = {};
   const detectedSlots: CharacterSlotName[] = [];
 
+  // Build fallback color map from <linearGradient> / <radialGradient> / <pattern>
+  // so url(#...) fills resolve to their dominant real color instead of collapsing to #222834.
+  const defsColorMap: Record<string, string> = {};
+  svgEl.querySelectorAll('linearGradient[id], radialGradient[id]').forEach((grad) => {
+    const stops = Array.from(grad.querySelectorAll('stop'));
+    const mid = stops[Math.floor(stops.length / 2)] ?? stops[0];
+    const col = mid?.getAttribute('stop-color')?.trim();
+    if (col && isValidColor(col)) {
+      defsColorMap[grad.id] = col;
+    }
+  });
+  svgEl.querySelectorAll('pattern[id]').forEach((pat) => {
+    const shape = pat.querySelector('path, circle, rect, ellipse');
+    const col = shape?.getAttribute('fill') || shape?.getAttribute('stroke');
+    if (col && isValidColor(col)) {
+      defsColorMap[pat.id] = col;
+    }
+  });
+
+  const resolvePaintColor = (rawColor: string | null | undefined, fallback: string): string => {
+    if (!rawColor) return fallback;
+    const trimmed = rawColor.trim();
+    if (isValidColor(trimmed)) return trimmed;
+    const urlMatch = /^url\(#([^)]+)\)$/.exec(trimmed);
+    if (urlMatch && defsColorMap[urlMatch[1]]) {
+      return defsColorMap[urlMatch[1]];
+    }
+    return fallback;
+  };
+
+  let usedUrlPaint = false;
+  let usedTransforms = false;
+
   for (const [idName, slotName] of slotMap) {
     const node = doc.getElementById(idName) ?? svgEl.querySelector(`[data-vd-slot="${slotName}"]`);
     if (!node) continue;
+
+    if (node.getAttribute('transform') || node.querySelector('[transform]')) {
+      usedTransforms = true;
+    }
 
     const vbAttr = node.getAttribute('data-viewbox') || svgEl.getAttribute('viewBox') || '0 0 100 100';
     const vbNums = vbAttr.trim().split(/[\s,]+/).map(Number);
@@ -500,14 +537,19 @@ export function parseStructuredRigSvg(svgText: string, fileName: string): RigVal
     for (const shape of shapeEls) {
       const d = elementToPathData(shape);
       if (!d) continue;
-      const fillAttr = shape.getAttribute('fill') || node.getAttribute('fill') || '#222834';
-      const strokeAttr = shape.getAttribute('stroke') || node.getAttribute('stroke') || '#141413';
+      const rawFill = shape.getAttribute('fill') || node.getAttribute('fill');
+      const rawStroke = shape.getAttribute('stroke') || node.getAttribute('stroke');
+      if ((rawFill && rawFill.includes('url(')) || (rawStroke && rawStroke.includes('url('))) {
+        usedUrlPaint = true;
+      }
       const swAttr = Number(shape.getAttribute('stroke-width') || node.getAttribute('stroke-width') || 1.5);
+      const opAttr = Number(shape.getAttribute('opacity') ?? node.getAttribute('opacity') ?? 1);
       paths.push({
         d,
-        fill: isValidColor(fillAttr) ? fillAttr : '#222834',
-        stroke: isValidColor(strokeAttr) ? strokeAttr : '#141413',
+        fill: resolvePaintColor(rawFill, '#222834'),
+        stroke: resolvePaintColor(rawStroke, '#141413'),
         strokeWidth: Number.isFinite(swAttr) ? Math.max(0, Math.min(12, swAttr)) : 1.5,
+        opacity: Number.isFinite(opAttr) ? Math.max(0, Math.min(1, opAttr)) : 1,
       });
     }
 
@@ -522,12 +564,32 @@ export function parseStructuredRigSvg(svgText: string, fileName: string): RigVal
     }
   }
 
+  if (usedUrlPaint) {
+    issues.push({
+      level: 'warning',
+      field: 'custom_slots.paint',
+      message: '检测到 SVG 使用了 url(#渐变/图案)，已自动提取渐变主色以兼容离线 Canvas Path2D 导出。',
+    });
+  }
+  if (usedTransforms) {
+    issues.push({
+      level: 'warning',
+      field: 'custom_slots.transform',
+      message: '槽位内部包含 transform 属性，建议在设计软件中“拼合变换/归零枢轴”后再导出以避免偏移。',
+    });
+  }
+
   const missingCore = CORE_RIG_SVG_SLOTS.filter((s) => !detectedSlots.includes(s));
   if (missingCore.length > 0) {
+    const isEditorialAsset = Boolean(
+      svgEl.querySelector('[data-plane], [data-block], [data-tryon-hand-asset], [data-editorial-model]')
+    );
     issues.push({
       level: 'error',
       field: 'custom_slots',
-      message: `检测到非绑定平铺 SVG：缺少必需骨骼槽位 (${missingCore.map((m) => `#vd-${m}`).join(', ')})。请使用标准分层 SVG 模板命名图层。`,
+      message: isEditorialAsset
+        ? `检测到静态分层插画 SVG（含 data-plane / data-block / data-tryon-hand-asset），缺少骨骼绑定槽位 (${missingCore.map((m) => `#vd-${m}`).join(', ')})。需先转换为对称 A-Pose 并按上臂/前臂、大腿/小腿/鞋履拆分关节枢轴。`
+        : `检测到非绑定平铺 SVG：缺少必需骨骼槽位 (${missingCore.map((m) => `#vd-${m}`).join(', ')})。请使用标准分层 SVG 模板命名图层。`,
     });
     return { valid: false, issues, detectedSlots };
   }

@@ -19,6 +19,12 @@
     "paths": {
       "@/*": [
         "./*"
+      ],
+      "@vectordance/character-engine": [
+        "./packages/character-engine/src/index.ts"
+      ],
+      "@vectordance/character-assets": [
+        "./packages/character-assets/src/index.ts"
       ]
     },
     "allowImportingTsExtensions": true,

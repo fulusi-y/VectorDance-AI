@@ -121,14 +121,14 @@ export function MotionLabPage({
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-4">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-xl font-bold tracking-tight text-[var(--vd-ink)]">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--vd-ink)]">
             动作数据资产库
           </h1>
           <p className="text-sm text-[var(--vd-ink-muted)] mt-1">
-            独立管理、检视与导入标准化 Motion Data v1.0 资产，不耦合工作台流程与具体矢量角色
+            独立管理与检视标准化 Motion Data v1.0 资产，解耦视频提取与矢量角色驱动
           </p>
         </div>
 
@@ -148,7 +148,7 @@ export function MotionLabPage({
             <Upload className="w-3.5 h-3.5" />
             <span>导入 Motion JSON</span>
           </Button>
-          <Button variant="secondary" size="sm" onClick={() => onNavigate('studio')}>
+          <Button variant="primary" size="sm" onClick={() => onNavigate('studio')}>
             前往工作台
           </Button>
         </div>
@@ -157,6 +157,7 @@ export function MotionLabPage({
       <DismissibleTip
         title={tip.title}
         body={tip.body}
+        compact
         visible={tips.isVisible(tip.id)}
         onDismiss={() => tips.dismissTip(tip.id)}
       />
@@ -164,7 +165,7 @@ export function MotionLabPage({
       {importError && (
         <div
           role="alert"
-          className="px-4 py-2 rounded-xl bg-[var(--vd-surface)] border border-[var(--vd-danger)]/40 text-xs text-[var(--vd-danger)] flex items-center justify-between gap-4"
+          className="px-4 py-2 rounded-xl bg-[var(--vd-danger-soft)] border border-[var(--vd-danger)]/25 text-xs text-[var(--vd-danger)] flex items-center justify-between gap-4"
         >
           <span>{importError}</span>
           <button type="button" onClick={() => setImportError(null)} className="underline cursor-pointer">
@@ -173,10 +174,10 @@ export function MotionLabPage({
         </div>
       )}
 
-      <div className="grid lg:grid-cols-12 gap-5 items-start">
-        {/* Left 3 cols: Pure Motion Asset Catalog */}
-        <aside className="lg:col-span-3 rounded-xl bg-[var(--vd-surface)] border border-[var(--vd-border)] overflow-hidden">
-          <div className="px-4 py-3 border-b border-[var(--vd-border)] flex items-center justify-between">
+      <div className="grid grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)_320px] gap-5 items-start">
+        {/* Left: Clean Hairline Asset Catalog */}
+        <aside className="rounded-2xl bg-[var(--vd-surface)] border border-[var(--vd-border)] overflow-hidden">
+          <div className="h-11 px-4 border-b border-[var(--vd-border)] flex items-center justify-between">
             <h2 className="text-xs font-semibold text-[var(--vd-ink)]">动作资产目录</h2>
             <span className="font-mono-tabular text-[11px] text-[var(--vd-ink-muted)]">
               {assetItems.length} 项
@@ -243,8 +244,8 @@ export function MotionLabPage({
           )}
         </aside>
 
-        {/* Center 5 cols: Pure Joint Curves / VLM Annotation / JSON Inspector */}
-        <div className="lg:col-span-5">
+        {/* Center: Pure Joint Curves / VLM Annotation / JSON Inspector */}
+        <div className="min-w-0">
           <MotionDataInspector
             activeTab={activeTab}
             onChangeTab={onChangeTab}
@@ -256,14 +257,14 @@ export function MotionLabPage({
           />
         </div>
 
-        {/* Right 4 cols: Engine-Neutral Canonical Skeleton Preview + Send to Studio CTA */}
-        <div className="lg:col-span-4 space-y-4">
+        {/* Right: Engine-Neutral Canonical Skeleton Preview + Send to Studio CTA */}
+        <div className="space-y-4 min-w-0">
           <CanonicalSkeletonPreview
             motionData={activeAsset?.motionData ?? null}
             currentTime={labPlayback.currentTime}
           />
 
-          <section className="p-4 rounded-xl bg-[var(--vd-surface)] border border-[var(--vd-border)] space-y-3">
+          <section className="p-4 rounded-2xl bg-[var(--vd-surface)] border border-[var(--vd-border)] space-y-3">
             <div>
               <h3 className="text-xs font-semibold text-[var(--vd-ink)]">发送到工作台驱动角色</h3>
               <p className="text-[11px] text-[var(--vd-ink-muted)] mt-1 leading-relaxed">

@@ -77,7 +77,7 @@ export function RenderExportDialog({
       aria-labelledby="export-dialog-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4"
     >
-      <div className="w-full max-w-lg rounded-xl bg-[var(--vd-surface)] border border-[var(--vd-border)] shadow-xl overflow-hidden">
+      <div className="w-full max-w-lg rounded-2xl bg-[var(--vd-surface)] border border-[var(--vd-border)] shadow-[var(--vd-shadow-lg)] overflow-hidden">
         <div className="px-5 py-4 border-b border-[var(--vd-border)] flex items-center justify-between gap-4">
           <h2 id="export-dialog-title" className="text-base font-semibold text-[var(--vd-ink)]">
             渲染与资产导出
